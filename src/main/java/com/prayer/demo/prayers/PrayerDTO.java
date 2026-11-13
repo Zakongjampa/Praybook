@@ -1,5 +1,6 @@
-package com.prayer.demo.dto;
+package com.prayer.demo.prayers;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -11,6 +12,7 @@ import lombok.Setter;
 @AllArgsConstructor
 @NoArgsConstructor
 public class PrayerDTO {
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private Long number;
 
     @NotBlank(message = "Prayer name is required")

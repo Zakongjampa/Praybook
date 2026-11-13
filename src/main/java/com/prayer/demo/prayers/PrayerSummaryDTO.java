@@ -1,4 +1,4 @@
-package com.prayer.demo.dto;
+package com.prayer.demo.prayers;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;

@@ -1,9 +1,10 @@
-package com.prayer.demo.utility;
+package com.prayer.demo.prayers;
 
 import java.time.LocalDateTime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
+import com.prayer.demo.user.User;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
