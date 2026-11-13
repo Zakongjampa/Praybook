@@ -1,0 +1,52 @@
+package com.prayer.demo.tsok;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+@Entity
+@Table(name = "tsoks", indexes = {
+        @Index(name = "idx_tsok_share_token_hash", columnList = "share_token_hash", unique = true),
+        @Index(name = "idx_tsok_manage_token_hash", columnList = "manage_token_hash", unique = true)
+})
+@Getter
+@Setter
+@NoArgsConstructor
+public class Tsok {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    private String name;
+
+    private String shareTokenHash;
+
+    private String manageTokenHash;
+
+    @OneToMany(mappedBy = "tsok", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("position ASC")
+    private List<TsokEntry> entries = new ArrayList<>();
+
+    @OneToMany(mappedBy = "tsok", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<TsokParticipant> participants = new ArrayList<>();
+
+    public void replaceEntries(List<TsokEntry> newEntries) {
+        entries.clear();
+        for (TsokEntry entry : newEntries) {
+            entry.setTsok(this);
+            entries.add(entry);
+        }
+    }
+}
