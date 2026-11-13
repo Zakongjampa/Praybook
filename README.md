@@ -73,18 +73,20 @@ erDiagram
 
 ## API Reference
 
-All endpoints are currently exposed without authentication. JSON request and
-response bodies are used unless otherwise noted.
+JSON request and response bodies are used unless otherwise noted. Prayer reads
+and account registration/login are public; other operations may require
+authentication as described below.
 
 ### Prayers
 
 | Method | Path | Description |
 | --- | --- | --- |
 | `POST` | `/prayer` | Create a prayer |
-| `GET` | `/prayer` | Return all prayers as DTOs |
+| `GET` | `/prayer?page=0&size=10` | Return a page of prayers ordered by like count |
 | `GET` | `/prayer/{id}` | Return one prayer |
 | `GET` | `/prayer/names` | Return only the names of all prayers |
-| `GET` | `/prayerList?page=0&size=10` | Return a paginated list of prayers |
+| `GET` | `/prayer/search?query=morning` | Search prayer names |
+| `GET` | `/prayerList?page=0&size=10` | Backward-compatible alias for the paginated prayer list |
 | `PUT` | `/prayer/{id}` | Update a prayer |
 | `DELETE` | `/prayer/{id}` | Delete a prayer |
 
@@ -92,32 +94,77 @@ Example response from `GET /prayer/names`:
 
 ```json
 [
-	{"id": 1, "name": "Morning Prayer"},
-	{"id": 2, "name": "Evening Prayer"}
+	{"number": 1, "name": "Morning Prayer"},
+	{"number": 2, "name": "Evening Prayer"}
 ]
 ```
 
-Use the returned `id` to fetch the selected prayer with `GET /prayer/{id}`.
+Use the returned `number` to fetch the selected prayer with `GET /prayer/{id}`.
 
 ### Users
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/user` | Create a user |
-| `GET` | `/user` | Return all users |
-| `GET` | `/user/{id}` | Return one user |
-| `PUT` | `/user/{id}` | Update a user |
-| `DELETE` | `/user/{id}` | Delete a user |
-| `POST` | `/login` | Authenticate a user |
+| `POST` | `/api/v1/users` | Register a user |
+| `GET` | `/api/v1/users/me` | Return the authenticated user's profile |
+| `PUT` | `/api/v1/users/me` | Replace the authenticated user's profile |
+| `PATCH` | `/api/v1/users/me/password` | Change the authenticated user's password |
+| `DELETE` | `/api/v1/users/me` | Delete the authenticated user's account |
+| `GET` | `/api/v1/users/{id}` | Return a user (self or admin) |
+| `PUT` | `/api/v1/users/{id}` | Replace a user's profile (self or admin) |
+| `DELETE` | `/api/v1/users/{id}` | Delete a user (self or admin) |
+| `GET` | `/api/v1/users?page=0&size=20` | List users (admin only) |
+| `POST` | `/api/v1/auth/login` | Log in and issue access/refresh tokens |
+| `POST` | `/api/v1/auth/refresh` | Rotate refresh token and issue a new access token |
+| `POST` | `/api/v1/auth/logout` | Revoke the supplied refresh token |
+
+The previous `/user` and `/login` paths remain as aliases. Registration accepts
+`username`, optional `email`, `firstName`, `lastName`, and `password`; the server
+always assigns non-admin access and stores only a BCrypt password hash. Profile
+updates cannot change passwords or privileges. Registration returns `201` with
+a `Location` header; duplicate usernames/emails return `409`, missing accounts
+return `404`, and invalid credentials return `401`.
+
+Protected endpoints use stateless bearer access tokens. Send the login
+`accessToken` as `Authorization: Bearer <accessToken>`. Access tokens expire
+after 15 minutes by default. Keep the opaque refresh token private and send it
+to `/api/v1/auth/refresh` after access-token expiry; each refresh invalidates
+the previous refresh token and returns a replacement pair. Logout revokes the
+provided refresh token. Refresh-token hashes, not raw refresh tokens, are stored
+in the database. `/api/v1/users/me` is the preferred way for a client to access
+its own account. The user collection is admin-only. User list pagination uses
+zero-based pages and a page size from 1 to 100.
+
+Set `JWT_SECRET` to a Base64-encoded random key of at least 32 bytes before
+starting the application. Access/refresh token lifetimes can be configured with
+`JWT_ACCESS_TOKEN_TTL_MS` and `JWT_REFRESH_TOKEN_TTL_MS`; the defaults are 15
+minutes and 7 days. Admin privileges are never accepted during public
+registration and must be provisioned through a trusted administrative process.
+
+Login returns `tokenType`, `accessToken`, `refreshToken`, `expiresIn` (seconds),
+and the user profile. Refresh accepts `{"refreshToken":"..."}` and returns a
+new token pair in the same format. Send access tokens as bearer credentials:
+
+```http
+Authorization: Bearer <accessToken>
+```
 
 ### Likes
 
 | Method | Path | Description |
 | --- | --- | --- |
 | `POST` | `/liked/{userId}/{prayerId}` | Like a prayer |
+| `PUT` | `/liked/{userId}/{prayerId}` | Idempotently ensure a prayer is liked |
 | `DELETE` | `/liked/{userId}/{prayerId}` | Remove a like |
 | `GET` | `/liked/{userId}` | Return prayer IDs liked by a user |
-| `GET` | `/liked/top-liked` | Return the most-liked prayers |
+| `GET` | `/liked/{userId}/prayers` | Return liked prayer summaries |
+| `GET` | `/liked/top-liked` | Return the ten most-liked prayers with like counts |
+
+Page requests use zero-based `page` values and accept `size` from 1 to 100.
+Prayer creation ignores any client-supplied `number`; IDs are generated by the
+server and returned in the response with a `Location` header. The `POST` like
+returns `201 Created` for a new like and `200 OK` if it already exists; `PUT`
+returns `204 No Content`. Missing prayer or user IDs return `404 Not Found`.
 
 ## Running Locally
 
@@ -209,6 +256,7 @@ Praybook/
 ## Security Notes
 
 Passwords are encoded with BCrypt before persistence. CSRF is disabled because
-the application exposes a stateless REST API, and all requests are currently
-permitted by `SecurityConfig`; authentication and authorization should be added
-before exposing administrative or user-specific operations publicly.
+the application exposes a stateless REST API. Prayer reads, the top-liked
+endpoint, account registration, login, refresh, and logout are public. Other
+user-specific operations require a valid access token, and user-list access
+requires an admin account.

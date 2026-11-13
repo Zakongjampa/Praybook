@@ -1,4 +1,4 @@
-package com.prayer.demo.controller;
+package com.prayer.demo.prayers;
 
 import java.util.List;
 
@@ -9,27 +9,30 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.prayer.demo.Service.LikecPrayerService;
-import com.prayer.demo.dto.PrayerSummaryDTO;
-import com.prayer.demo.utility.Prayer;
-
-@CrossOrigin(origins = { "http://localhost:5175", "https://prayer-frontend-eight.vercel.app" })
+@CrossOrigin(origins = {"http://localhost:5175", "https://prayer-frontend-eight.vercel.app"})
 @RequestMapping("/liked")
 @RestController
 public class LikedPrayerController {
-    private final LikecPrayerService service;
+    private final LikedPrayerService service;
 
-    public LikedPrayerController(LikecPrayerService service) {
+    public LikedPrayerController(LikedPrayerService service) {
         this.service = service;
     }
 
     @PostMapping("/{userId}/{prayerId}")
     public ResponseEntity<Void> likePrayer(@PathVariable Long userId, @PathVariable Long prayerId) {
+        boolean created = service.likePrayer(userId, prayerId);
+        return ResponseEntity.status(created ? HttpStatus.CREATED : HttpStatus.OK).build();
+    }
+
+    @PutMapping("/{userId}/{prayerId}")
+    public ResponseEntity<Void> putLikePrayer(@PathVariable Long userId, @PathVariable Long prayerId) {
         service.likePrayer(userId, prayerId);
-        return ResponseEntity.status(HttpStatus.CREATED).build();
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{userId}/{prayerId}")
@@ -50,7 +53,7 @@ public class LikedPrayerController {
     }
 
     @GetMapping("/top-liked")
-    public List<Prayer> getTopLiked() {
+    public List<PrayerPopularityDTO> getTopLiked() {
         return service.getTop10MostLikedPrayers();
     }
 

@@ -1,7 +1,5 @@
-package com.prayer.demo.mapper;
+package com.prayer.demo.prayers;
 
-import com.prayer.demo.dto.PrayerDTO;
-import com.prayer.demo.utility.Prayer;
 
 public class PrayerMapper {
     public static Prayer toEntity(PrayerDTO dto) {
@@ -9,9 +7,6 @@ public class PrayerMapper {
             return null;
         }
         Prayer prayer = new Prayer();
-        if (dto.getNumber() != null) {
-            prayer.setNumber(dto.getNumber());
-        }
         prayer.setName(dto.getName());
         prayer.setContent(dto.getContent());
         return prayer;
@@ -22,9 +17,9 @@ public class PrayerMapper {
             return null;
         }
         return new PrayerDTO(
-            prayer.getNumber(),
-            prayer.getName(),
-            prayer.getContent()
+                prayer.getNumber(),
+                prayer.getName(),
+                prayer.getContent()
         );
     }
 }

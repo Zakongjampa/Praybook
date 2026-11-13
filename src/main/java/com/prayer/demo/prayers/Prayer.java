@@ -1,10 +1,13 @@
-package com.prayer.demo.utility;
+package com.prayer.demo.prayers;
 
 import java.util.ArrayList;
+
 import com.fasterxml.jackson.annotation.JsonManagedReference;
+
 import java.util.List;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -30,7 +33,7 @@ public class Prayer {
     private String content;
 
     @JsonManagedReference
-    @OneToMany(mappedBy = "prayer")
-    private List<LikedPrayer> likedByUsers = new ArrayList<LikedPrayer>();
+    @OneToMany(mappedBy = "prayer", cascade = CascadeType.REMOVE, orphanRemoval = true)
+    private List<LikedPrayer> likedByUsers = new ArrayList<>();
 
 }
