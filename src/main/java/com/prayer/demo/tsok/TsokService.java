@@ -1,0 +1,191 @@
+package com.prayer.demo.tsok;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import com.prayer.demo.prayers.Prayer;
+import com.prayer.demo.prayers.PrayerDTO;
+import com.prayer.demo.prayers.PrayerMapper;
+import com.prayer.demo.prayers.PrayerRepo;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import jakarta.persistence.EntityManager;
+
+@Service
+public class TsokService {
+    private final TsokRepo tsokRepo;
+    private final TsokParticipantRepo participantRepo;
+    private final TsokLikeRepo likeRepo;
+    private final PrayerRepo prayerRepo;
+    private final TsokTokenService tokenService;
+    private final EntityManager entityManager;
+
+    public TsokService(
+            TsokRepo tsokRepo,
+            TsokParticipantRepo participantRepo,
+            TsokLikeRepo likeRepo,
+            PrayerRepo prayerRepo,
+            TsokTokenService tokenService,
+            EntityManager entityManager) {
+        this.tsokRepo = tsokRepo;
+        this.participantRepo = participantRepo;
+        this.likeRepo = likeRepo;
+        this.prayerRepo = prayerRepo;
+        this.tokenService = tokenService;
+        this.entityManager = entityManager;
+    }
+
+    @Transactional
+    public TsokCreatedResponse create(TsokRequest request, String baseUrl) {
+        List<Prayer> prayers = getPrayersInOrder(request.prayerIds());
+        String shareToken = tokenService.createToken();
+        String manageToken = tokenService.createToken();
+
+        Tsok tsok = new Tsok();
+        tsok.setName(request.name().trim());
+        tsok.setShareTokenHash(tokenService.hash(shareToken));
+        tsok.setManageTokenHash(tokenService.hash(manageToken));
+        tsok.replaceEntries(createEntries(prayers));
+        Tsok saved = tsokRepo.save(tsok);
+
+        return new TsokCreatedResponse(saved.getName(), shareUrl(baseUrl, shareToken),
+                manageToken, entryResponses(saved));
+    }
+
+    @Transactional(readOnly = true)
+    public TsokResponse getShared(String shareToken, String baseUrl) {
+        Tsok tsok = findByShareToken(shareToken);
+        return new TsokResponse(tsok.getName(), shareUrl(baseUrl, shareToken), entryResponses(tsok));
+    }
+
+    @Transactional
+    public TsokResponse update(String shareToken, String manageToken, TsokRequest request, String baseUrl) {
+        Tsok tsok = findByShareToken(shareToken);
+        verifyManageToken(tsok, manageToken);
+        List<Prayer> prayers = getPrayersInOrder(request.prayerIds());
+        tsok.setName(request.name().trim());
+        tsok.replaceEntries(List.of());
+        entityManager.flush();
+        tsok.replaceEntries(createEntries(prayers));
+        return new TsokResponse(tsok.getName(), shareUrl(baseUrl, shareToken), entryResponses(tsok));
+    }
+
+    @Transactional
+    public void delete(String shareToken, String manageToken) {
+        Tsok tsok = findByShareToken(shareToken);
+        verifyManageToken(tsok, manageToken);
+        tsokRepo.delete(tsok);
+    }
+
+    @Transactional
+    public TsokParticipantResponse createParticipant(String shareToken) {
+        Tsok tsok = findByShareToken(shareToken);
+        String participantToken = tokenService.createToken();
+        TsokParticipant participant = new TsokParticipant();
+        participant.setTsok(tsok);
+        participant.setTokenHash(tokenService.hash(participantToken));
+        participant.setPosition(0);
+        participantRepo.save(participant);
+        return new TsokParticipantResponse(participantToken, participant.getPosition());
+    }
+
+    @Transactional(readOnly = true)
+    public TsokProgressResponse getProgress(String shareToken, String participantToken) {
+        return new TsokProgressResponse(findParticipant(shareToken, participantToken).getPosition());
+    }
+
+    @Transactional
+    public TsokProgressResponse updateProgress(
+            String shareToken,
+            String participantToken,
+            TsokProgressRequest request) {
+        TsokParticipant participant = findParticipant(shareToken, participantToken);
+        if (request.position() > participant.getTsok().getEntries().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Position must refer to a prayer in the sequence or its completed position");
+        }
+        participant.setPosition(request.position());
+        return new TsokProgressResponse(participant.getPosition());
+    }
+
+    @Transactional
+    public boolean likePrayer(String shareToken, String participantToken, Long prayerId) {
+        TsokParticipant participant = findParticipant(shareToken, participantToken);
+        Prayer prayer = prayerRepo.findById(prayerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prayer not found"));
+        boolean included = participant.getTsok().getEntries().stream()
+                .anyMatch(entry -> entry.getPrayer().getNumber() == prayerId);
+        if (!included) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Prayer is not in this Tsok");
+        }
+        if (likeRepo.existsByParticipantAndPrayer(participant, prayer)) {
+            return false;
+        }
+        likeRepo.save(new TsokLike(participant, prayer));
+        return true;
+    }
+
+    private List<Prayer> getPrayersInOrder(List<Long> prayerIds) {
+        if (new HashSet<>(prayerIds).size() != prayerIds.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Prayer IDs must not be repeated");
+        }
+        Map<Long, Prayer> prayersById = prayerRepo.findAllById(prayerIds).stream()
+                .collect(Collectors.toMap(Prayer::getNumber, Function.identity()));
+        if (prayersById.size() != prayerIds.size()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "One or more prayers were not found");
+        }
+        return prayerIds.stream().map(prayersById::get).toList();
+    }
+
+    private List<TsokEntry> createEntries(List<Prayer> prayers) {
+        List<TsokEntry> entries = new ArrayList<>(prayers.size());
+        for (int position = 0; position < prayers.size(); position++) {
+            entries.add(new TsokEntry(prayers.get(position), position));
+        }
+        return entries;
+    }
+
+    private List<TsokEntryResponse> entryResponses(Tsok tsok) {
+        return tsok.getEntries().stream()
+                .map(entry -> new TsokEntryResponse(entry.getPosition(), toDto(entry.getPrayer())))
+                .toList();
+    }
+
+    private PrayerDTO toDto(Prayer prayer) {
+        return PrayerMapper.toDTO(prayer);
+    }
+
+    private Tsok findByShareToken(String shareToken) {
+        if (shareToken == null || shareToken.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tsok not found");
+        }
+        return tsokRepo.findByShareTokenHash(tokenService.hash(shareToken))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tsok not found"));
+    }
+
+    private TsokParticipant findParticipant(String shareToken, String participantToken) {
+        if (participantToken == null || participantToken.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found");
+        }
+        return participantRepo.findByTokenHashAndTsokShareTokenHash(
+                        tokenService.hash(participantToken), tokenService.hash(shareToken))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found"));
+    }
+
+    private void verifyManageToken(Tsok tsok, String manageToken) {
+        if (manageToken == null || manageToken.isBlank()
+                || !tsok.getManageTokenHash().equals(tokenService.hash(manageToken))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tsok not found");
+        }
+    }
+
+    private String shareUrl(String baseUrl, String shareToken) {
+        return baseUrl + "/api/v1/tsoks/" + shareToken;
+    }
+}
