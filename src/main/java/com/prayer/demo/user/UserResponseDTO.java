@@ -1,4 +1,4 @@
-package com.prayer.demo.dto;
+package com.prayer.demo.user;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -17,6 +17,5 @@ public class UserResponseDTO {
     private String email;
     private String firstName;
     private String lastName;
-    private boolean isAdmin;
 
 }

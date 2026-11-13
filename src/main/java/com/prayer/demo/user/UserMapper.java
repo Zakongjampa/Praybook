@@ -1,8 +1,5 @@
-package com.prayer.demo.mapper;
+package com.prayer.demo.user;
 
-import com.prayer.demo.dto.UserRequestDTO;
-import com.prayer.demo.dto.UserResponseDTO;
-import com.prayer.demo.utility.User;
 
 public class UserMapper {
     public static User toEntity(UserRequestDTO dto) {
@@ -11,7 +8,7 @@ public class UserMapper {
         user.setEmail(dto.getEmail());
         user.setFirstName(dto.getFirstName());
         user.setLastName(dto.getLastName());
-        user.setHashedPassword(dto.getHashedPassword());
+        user.setHashedPassword(dto.getPassword());
         return user;
     }
 
@@ -22,7 +19,6 @@ public class UserMapper {
         dto.setEmail(user.getEmail());
         dto.setFirstName(user.getFirstName());
         dto.setLastName(user.getLastName());
-        dto.setAdmin(user.isAdmin());
         return dto;
     }
 }
