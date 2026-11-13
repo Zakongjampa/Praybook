@@ -1,90 +1,149 @@
-package com.prayer.demo.Service;
+package com.prayer.demo.user;
 
-import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Locale;
+import java.util.Objects;
 
+import com.prayer.demo.auth.RefreshTokenRepo;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import com.prayer.demo.Repo.UserRepo;
-import com.prayer.demo.utility.User;
-import com.prayer.demo.dto.UserResponseDTO;
-import com.prayer.demo.dto.UserRequestDTO;
-import com.prayer.demo.mapper.UserMapper;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class UserService {
+    private final UserRepo userRepo;
+    private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenRepo refreshTokenRepo;
 
-    private UserRepo userRepo;
-    private PasswordEncoder passwordEncoder;
-
-    public UserService(UserRepo repo, PasswordEncoder encoder) {
+    public UserService(UserRepo repo, PasswordEncoder encoder, RefreshTokenRepo refreshTokenRepo) {
         this.userRepo = repo;
         this.passwordEncoder = encoder;
+        this.refreshTokenRepo = refreshTokenRepo;
     }
 
-    // Create
-    public UserResponseDTO Create(UserRequestDTO user) {
-        User u = UserMapper.toEntity(user);
-        // ensure username is populated in entity
-        u.setUsername(user.getUsername());
-        String pass = user.getHashedPassword();
-        String hashedPass = passwordEncoder.encode(pass);
-        u.setHashedPassword(hashedPass);
-        User saved = userRepo.save(u);
-        return UserMapper.toDTO(saved);
+    @Transactional
+    public UserResponseDTO create(UserRequestDTO request) {
+        String username = normalizeUsername(request.getUsername());
+        String email = normalizeEmail(request.getEmail());
+        ensureUsernameAvailable(username, null);
+        ensureEmailAvailable(email, null);
+
+        User user = UserMapper.toEntity(request);
+        user.setUsername(username);
+        user.setEmail(email);
+        user.setFirstName(request.getFirstName().trim());
+        user.setLastName(request.getLastName().trim());
+        user.setHashedPassword(passwordEncoder.encode(request.getPassword()));
+        user.setAdmin(false);
+        return UserMapper.toDTO(userRepo.save(user));
     }
 
-    // Read
-    // one
-    public UserResponseDTO getUser(Long id) {
-        User u = userRepo.findById(id).orElse(null);
-        return UserMapper.toDTO(u);
+    @Transactional(readOnly = true)
+    public UserResponseDTO getUser(Long id, String requesterUsername, boolean admin) {
+        User user = getUserOrThrow(id);
+        ensureCanAccess(user, requesterUsername, admin);
+        return UserMapper.toDTO(user);
     }
 
-    // all
-    public List<UserResponseDTO> getAllUsers() {
-        return userRepo.findAll()
-                .stream()
+    @Transactional(readOnly = true)
+    public UserResponseDTO getCurrentUser(String username) {
+        return userRepo.findByUsernameIgnoreCase(username)
                 .map(UserMapper::toDTO)
-                .collect(Collectors.toList());
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }
 
-    // Update
-    public UserResponseDTO updateUser(Long id, UserRequestDTO upcoming) {
-        User user = userRepo.findById(id).orElse(null);
-        if (user != null) {
-            user.setUsername(upcoming.getUsername());
-            user.setFirstName(upcoming.getFirstName());
-            user.setLastName(upcoming.getLastName());
-            if (upcoming.getHashedPassword() != null && !upcoming.getHashedPassword().isEmpty()) {
-                // re-hash any new password
-                user.setHashedPassword(passwordEncoder.encode(upcoming.getHashedPassword()));
-            }
-            User updated = userRepo.save(user);
-            return UserMapper.toDTO(updated);
+    @Transactional(readOnly = true)
+    public Long getCurrentUserId(String username) {
+        return userRepo.findByUsernameIgnoreCase(username)
+                .map(User::getId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<UserResponseDTO> getAllUsers(Pageable pageable) {
+        return userRepo.findAll(pageable).map(UserMapper::toDTO);
+    }
+
+    @Transactional
+    public UserResponseDTO updateUser(
+            Long id,
+            UserUpdateRequestDTO request,
+            String requesterUsername,
+            boolean admin) {
+        User user = getUserOrThrow(id);
+        ensureCanAccess(user, requesterUsername, admin);
+
+        String username = normalizeUsername(request.getUsername());
+        String email = normalizeEmail(request.getEmail());
+        ensureUsernameAvailable(username, id);
+        ensureEmailAvailable(email, id);
+
+        user.setUsername(username);
+        user.setEmail(email);
+        user.setFirstName(request.getFirstName().trim());
+        user.setLastName(request.getLastName().trim());
+        return UserMapper.toDTO(userRepo.save(user));
+    }
+
+    @Transactional
+    public void deleteUser(Long id, String requesterUsername, boolean admin) {
+        User user = getUserOrThrow(id);
+        ensureCanAccess(user, requesterUsername, admin);
+        userRepo.delete(user);
+    }
+
+    @Transactional
+    public void updatePassword(Long id, UserPasswordUpdateDTO request, String requesterUsername) {
+        User user = getUserOrThrow(id);
+        ensureCanAccess(user, requesterUsername, false);
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getHashedPassword())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current password is incorrect");
         }
-        return null;
+        user.setHashedPassword(passwordEncoder.encode(request.getNewPassword()));
+        refreshTokenRepo.revokeAllByUserId(id);
     }
 
-    // Delete
-    public void deleteUserById(Long id) {
-        userRepo.deleteById(id);
+    private User getUserOrThrow(Long id) {
+        return userRepo.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }
 
-    /**
-     * Authenticate a user by username and raw password. Returns a DTO of the user
-     * if credentials are valid, otherwise null.
-     */
-    public UserResponseDTO login(String username, String password) {
-        if (username == null || password == null) {
+    private void ensureCanAccess(User target, String requesterUsername, boolean admin) {
+        if (!admin && !target.getUsername().equalsIgnoreCase(requesterUsername)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot access this user");
+        }
+    }
+
+    private void ensureUsernameAvailable(String username, Long currentUserId) {
+        userRepo.findByUsernameIgnoreCase(username).ifPresent(existing -> {
+            if (!Objects.equals(existing.getId(), currentUserId)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Username is already in use");
+            }
+        });
+    }
+
+    private void ensureEmailAvailable(String email, Long currentUserId) {
+        if (email == null) {
+            return;
+        }
+        userRepo.findByEmailIgnoreCase(email).ifPresent(existing -> {
+            if (!Objects.equals(existing.getId(), currentUserId)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use");
+            }
+        });
+    }
+
+    private String normalizeUsername(String username) {
+        return username.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) {
             return null;
         }
-
-        User u = userRepo.findByUsername(username);
-        if (u != null && passwordEncoder.matches(password, u.getHashedPassword())) {
-            return UserMapper.toDTO(u);
-        }
-        return null;
+        return email.trim().toLowerCase(Locale.ROOT);
     }
-
 }

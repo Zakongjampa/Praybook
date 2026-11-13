@@ -1,8 +1,9 @@
-package com.prayer.demo.utility;
+package com.prayer.demo.user;
 
 import java.util.List;
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 
+import com.prayer.demo.prayers.LikedPrayer;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -13,13 +14,11 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import lombok.ToString;
 
 @AllArgsConstructor
 @NoArgsConstructor
 @Getter
 @Setter
-@ToString
 @Entity
 @Table(name = "users")
 public class User {
@@ -34,8 +33,7 @@ public class User {
 
     private boolean isAdmin;
 
-    @JsonManagedReference
-    @OneToMany(mappedBy = "user")
+    @OneToMany(mappedBy = "user", cascade = CascadeType.REMOVE, orphanRemoval = true)
     private List<LikedPrayer> likedPrayer;
 
 }
