@@ -2,6 +2,7 @@ package com.prayer.demo.config;
 
 import java.util.List;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -39,12 +40,17 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/users", "/user",
+                                "/api/v1/auth/signup", "/signup",
                                 "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/login")
                         .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/prayer", "/prayer/**", "/prayerList", "/liked/top-liked")
+                        .requestMatchers(HttpMethod.POST, "/prayer").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/prayer/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/prayer/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/prayer", "/prayer/*", "/prayerList", "/liked/top-liked")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users", "/user").hasRole("ADMIN")
                         .anyRequest().authenticated())
