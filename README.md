@@ -106,6 +106,7 @@ Use the returned `number` to fetch the selected prayer with `GET /prayer/{id}`.
 | Method | Path | Description |
 | --- | --- | --- |
 | `POST` | `/api/v1/users` | Register a user |
+| `POST` | `/api/v1/auth/signup` | Register a user (also available at `/signup`) |
 | `GET` | `/api/v1/users/me` | Return the authenticated user's profile |
 | `PUT` | `/api/v1/users/me` | Replace the authenticated user's profile |
 | `PATCH` | `/api/v1/users/me/password` | Change the authenticated user's password |
@@ -118,7 +119,7 @@ Use the returned `number` to fetch the selected prayer with `GET /prayer/{id}`.
 | `POST` | `/api/v1/auth/refresh` | Rotate refresh token and issue a new access token |
 | `POST` | `/api/v1/auth/logout` | Revoke the supplied refresh token |
 
-The previous `/user` and `/login` paths remain as aliases. Registration accepts
+The previous `/user` and `/login` paths remain as aliases. Signup accepts
 `username`, optional `email`, `firstName`, `lastName`, and `password`; the server
 always assigns non-admin access and stores only a BCrypt password hash. Profile
 updates cannot change passwords or privileges. Registration returns `201` with
@@ -140,6 +141,49 @@ starting the application. Access/refresh token lifetimes can be configured with
 `JWT_ACCESS_TOKEN_TTL_MS` and `JWT_REFRESH_TOKEN_TTL_MS`; the defaults are 15
 minutes and 7 days. Admin privileges are never accepted during public
 registration and must be provisioned through a trusted administrative process.
+
+### One-time admin provisioning
+
+There is deliberately no public admin-signup endpoint. To provision the first
+admin, first apply
+`src/main/resources/db/manual/remove_legacy_user_name_unique_indexes.sql` if
+upgrading an existing database, then build and run the application once in
+non-web mode with bootstrap enabled. The bootstrap refuses to run if an admin
+already exists, requires at least 16 password characters (maximum 72 UTF-8
+bytes for BCrypt), and stores only its BCrypt hash.
+
+```bash
+./mvnw package
+printf 'Admin username: '; read -r ADMIN_BOOTSTRAP_USERNAME
+printf 'First name: '; read -r ADMIN_BOOTSTRAP_FIRST_NAME
+printf 'Last name: '; read -r ADMIN_BOOTSTRAP_LAST_NAME
+printf 'Admin password (16+ characters, max 72 UTF-8 bytes): '
+trap 'stty echo; unset ADMIN_BOOTSTRAP_USERNAME ADMIN_BOOTSTRAP_FIRST_NAME ADMIN_BOOTSTRAP_LAST_NAME ADMIN_BOOTSTRAP_PASSWORD' EXIT
+stty -echo
+read -r ADMIN_BOOTSTRAP_PASSWORD
+stty echo
+printf '\n'
+export ADMIN_BOOTSTRAP_USERNAME ADMIN_BOOTSTRAP_FIRST_NAME ADMIN_BOOTSTRAP_LAST_NAME ADMIN_BOOTSTRAP_PASSWORD
+java -jar target/demo-0.0.1-SNAPSHOT.jar \
+  --app.admin.bootstrap.enabled=true \
+  --spring.main.web-application-type=none
+```
+
+Run this command against the intended database with normal application startup
+disabled. Do not set `app.admin.bootstrap.enabled=true` for a web deployment or
+store the bootstrap password in source control or `.env`. The ordinary signup
+API always creates non-admin accounts.
+
+For local VS Code launches, create the ignored `.env` file once:
+
+```bash
+printf 'JWT_SECRET=%s\n' "$(openssl rand -base64 32)" > .env
+```
+
+Spring imports this file automatically, and VS Code launch configurations also
+load it. Keep the key private and stable between restarts; changing it invalidates
+issued access tokens. Production deployments should set `JWT_SECRET` in their
+environment or secret manager instead of relying on a local `.env` file.
 
 Login returns `tokenType`, `accessToken`, `refreshToken`, `expiresIn` (seconds),
 and the user profile. Refresh accepts `{"refreshToken":"..."}` and returns a
@@ -216,6 +260,11 @@ export DB_PASSWORD='your-password'
 export PORT=8080
 ```
 
+If upgrading a database created by an older version, apply
+`src/main/resources/db/manual/remove_legacy_user_name_unique_indexes.sql` once. It drops
+the legacy unique indexes on `users.first_name` and `users.last_name`; those
+fields are not unique, while username and email are checked during registration.
+
 The application also allows the configured local development origins and the
 deployed frontend origin `https://prayer-frontend-eight.vercel.app` through CORS.
 
@@ -258,5 +307,5 @@ Praybook/
 Passwords are encoded with BCrypt before persistence. CSRF is disabled because
 the application exposes a stateless REST API. Prayer reads, the top-liked
 endpoint, account registration, login, refresh, and logout are public. Other
-user-specific operations require a valid access token, and user-list access
-requires an admin account.
+user-specific operations require a valid access token. Creating, updating, or
+deleting prayers and listing users require an admin account.
