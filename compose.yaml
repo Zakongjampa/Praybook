@@ -7,4 +7,5 @@ services:
       - "${APP_PORT:-8080}:8080"
     environment:
       SPRING_PROFILES_ACTIVE: dev
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in your shell or .env file}
     restart: unless-stopped

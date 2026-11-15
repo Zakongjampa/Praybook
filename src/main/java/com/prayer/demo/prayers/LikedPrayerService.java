@@ -28,8 +28,8 @@ public class LikedPrayerService {
 
     // liked
     @Transactional
-    public boolean likePrayer(Long userId, Long prayerId) {
-        User user = getUserOrThrow(userId);
+    public boolean likePrayer(String username, Long prayerId) {
+        User user = getUserOrThrow(username);
         Prayer prayer = getPrayerOrThrow(prayerId);
 
         if (likedRepo.existsByUserAndPrayer(user, prayer)) {
@@ -46,26 +46,26 @@ public class LikedPrayerService {
 
     // unliked
     @Transactional
-    public void unlikePrayer(Long userId, Long prayerId) {
-        User user = getUserOrThrow(userId);
+    public void unlikePrayer(String username, Long prayerId) {
+        User user = getUserOrThrow(username);
         Prayer prayer = getPrayerOrThrow(prayerId);
 
         likedRepo.deleteByUserAndPrayer(user, prayer);
     }
 
     // getAllLiked prayer IDs
-    public List<Long> likedByUser(Long id) {
-        getUserOrThrow(id);
-        return likedRepo.findPrayerIdsByUserId(id);
+    public List<Long> likedByUser(String username) {
+        User user = getUserOrThrow(username);
+        return likedRepo.findPrayerIdsByUserId(user.getId());
     }
 
-    public List<PrayerSummaryDTO> likedPrayerSummariesByUser(Long userId) {
-        getUserOrThrow(userId);
-        return likedRepo.findPrayerSummariesByUserId(userId);
+    public List<PrayerSummaryDTO> likedPrayerSummariesByUser(String username) {
+        User user = getUserOrThrow(username);
+        return likedRepo.findPrayerSummariesByUserId(user.getId());
     }
 
-    private User getUserOrThrow(Long userId) {
-        return userRepo.findById(userId)
+    private User getUserOrThrow(String username) {
+        return userRepo.findByUsernameIgnoreCase(username)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }
 

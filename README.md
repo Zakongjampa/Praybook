@@ -77,6 +77,11 @@ JSON request and response bodies are used unless otherwise noted. Prayer reads
 and account registration/login are public; other operations may require
 authentication as described below.
 
+The interactive API reference is available at `http://localhost:8080/swagger-ui/index.html`;
+the generated OpenAPI document is at `/v3/api-docs`. Swagger UI is public, and
+the **Authorize** button accepts a JWT bearer access token for protected
+operations.
+
 ### Prayers
 
 | Method | Path | Description |
@@ -101,30 +106,99 @@ Example response from `GET /prayer/names`:
 
 Use the returned `number` to fetch the selected prayer with `GET /prayer/{id}`.
 
-### Users
+### Shared Tsok prayer sequences
+
+Creating a Tsok requires signing in, and each account can own at most three.
+Anyone with its share URL can view the prayer sequence without signing in.
+Creation returns a separate management token; keep it private because it allows
+editing or deleting that Tsok. Only the share-token and management-token hashes
+are stored.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/api/v1/users` | Register a user |
-| `POST` | `/api/v1/auth/signup` | Register a user (also available at `/signup`) |
-| `GET` | `/api/v1/users/me` | Return the authenticated user's profile |
-| `PUT` | `/api/v1/users/me` | Replace the authenticated user's profile |
-| `PATCH` | `/api/v1/users/me/password` | Change the authenticated user's password |
-| `DELETE` | `/api/v1/users/me` | Delete the authenticated user's account |
-| `GET` | `/api/v1/users/{id}` | Return a user (self or admin) |
-| `PUT` | `/api/v1/users/{id}` | Replace a user's profile (self or admin) |
-| `DELETE` | `/api/v1/users/{id}` | Delete a user (self or admin) |
-| `GET` | `/api/v1/users?page=0&size=20` | List users (admin only) |
-| `POST` | `/api/v1/auth/login` | Log in and issue access/refresh tokens |
-| `POST` | `/api/v1/auth/refresh` | Rotate refresh token and issue a new access token |
-| `POST` | `/api/v1/auth/logout` | Revoke the supplied refresh token |
+| `POST` | `/api/v1/tsoks` | Create a Tsok from 1–100 ordered prayer IDs (login required; max 3 per account) |
+| `GET` | `/api/v1/tsoks/{shareToken}` | Read the shared prayers in their saved order |
+| `PUT` | `/api/v1/tsoks/{shareToken}` | Replace the name or ordered prayers; send `X-Tsok-Manage-Token` |
+| `DELETE` | `/api/v1/tsoks/{shareToken}` | Delete the Tsok; send `X-Tsok-Manage-Token` |
+| `POST` | `/api/v1/tsoks/{shareToken}/participants` | Start an anonymous participant session |
+| `GET` | `/api/v1/tsoks/{shareToken}/progress` | Read progress; send `X-Tsok-Participant-Token` |
+| `PUT` | `/api/v1/tsoks/{shareToken}/progress` | Save a 0-based next-prayer position; `prayers.length` means complete |
+| `POST` | `/api/v1/tsoks/{shareToken}/likes/{prayerId}` | Like a prayer in this Tsok with the participant token |
 
-The previous `/user` and `/login` paths remain as aliases. Signup accepts
-`username`, optional `email`, `firstName`, `lastName`, and `password`; the server
-always assigns non-admin access and stores only a BCrypt password hash. Profile
-updates cannot change passwords or privileges. Registration returns `201` with
-a `Location` header; duplicate usernames/emails return `409`, missing accounts
-return `404`, and invalid credentials return `401`.
+Participant tokens keep progress and likes separate for each guest, without a
+user account. Store the participant token in the browser if progress should
+survive reloads; losing it means that guest's saved position cannot be recovered.
+Tsok likes are anonymous and scoped to that participant/Tsok; they do not count
+toward account-based global prayer popularity.
+
+Example creation flow (send a bearer access token):
+
+```http
+POST /api/v1/tsoks
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{"name":"Morning practice","prayerIds":[12,4,9]}
+```
+
+Save the returned `shareUrl` and `manageToken` separately. Anyone with the
+share URL can read the sequence without signing in. A guest starts their own resumable session by
+calling `POST {shareUrl}/participants`; save its `participantToken` in that
+browser and send it as `X-Tsok-Participant-Token` when reading or updating
+`{shareUrl}/progress`. Update or delete the Tsok only with
+`X-Tsok-Manage-Token`; never put that token in the share URL.
+
+### Users
+
+| Method | Path | Required input | Output / access |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/auth/signup` | JSON: username, firstName, lastName, password; email optional | `201` profile; public |
+| `POST` | `/api/v1/auth/login` | JSON: username, password | `200` token pair and profile; public |
+| `POST` | `/api/v1/auth/refresh` | JSON: refreshToken | `200` rotated token pair; public |
+| `POST` | `/api/v1/auth/logout` | JSON: refreshToken | `204`; public |
+| `GET` | `/api/v1/users/me` | Bearer access token | `200` own profile |
+| `PUT` | `/api/v1/users/me` | Bearer token and JSON: username, firstName, lastName; email optional | `200` updated profile |
+| `PATCH` | `/api/v1/users/me/password` | Bearer token and JSON: currentPassword, newPassword | `204`; revokes refresh tokens |
+| `DELETE` | `/api/v1/users/me` | Bearer access token | `204`; deletes own account |
+| `GET` | `/api/v1/users?page=0&size=20` | Admin bearer token; optional page/size | `200` page of profiles |
+| `GET` | `/api/v1/admin/users/{id}` | Admin bearer token and user ID | `200` profile |
+| `PUT` | `/api/v1/admin/users/{id}` | Admin token, user ID, and profile JSON | `200` updated profile |
+| `DELETE` | `/api/v1/admin/users/{id}` | Admin token and user ID | `204` |
+
+Account operations use `/api/v1/users/me` so callers cannot select another
+account by ID. User-ID operations are kept only for administrators under
+`/api/v1/admin/users/{id}`. Signup is available only at `/api/v1/auth/signup`;
+the duplicate `/api/v1/users` and legacy `/user`, `/signup`, and `/login`
+aliases have been removed. The server always assigns non-admin access and stores
+only a BCrypt password hash. Registration returns `201`; duplicate usernames
+or emails return `409`.
+
+Signup request:
+
+```json
+{"username":"sangha","email":"user@example.com","firstName":"Tenzin","lastName":"Dolkar","password":"at-least-8-characters"}
+```
+
+Profile response (password is never returned):
+
+```json
+{"id":42,"username":"sangha","email":"user@example.com","firstName":"Tenzin","lastName":"Dolkar"}
+```
+
+Login request and response shape:
+
+```json
+{"username":"sangha","password":"at-least-8-characters"}
+```
+
+```json
+{"tokenType":"Bearer","accessToken":"<access-token>","refreshToken":"<refresh-token>","expiresIn":900,"user":{"id":42,"username":"sangha","email":"user@example.com","firstName":"Tenzin","lastName":"Dolkar"}}
+```
+
+To update a profile, send `PUT /api/v1/users/me` with the same profile fields
+except `password`. To change a password, send
+`{"currentPassword":"old-password","newPassword":"new-password"}` to
+`PATCH /api/v1/users/me/password`.
 
 Protected endpoints use stateless bearer access tokens. Send the login
 `accessToken` as `Authorization: Bearer <accessToken>`. Access tokens expire
@@ -197,12 +271,15 @@ Authorization: Bearer <accessToken>
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/liked/{userId}/{prayerId}` | Like a prayer |
-| `PUT` | `/liked/{userId}/{prayerId}` | Idempotently ensure a prayer is liked |
-| `DELETE` | `/liked/{userId}/{prayerId}` | Remove a like |
-| `GET` | `/liked/{userId}` | Return prayer IDs liked by a user |
-| `GET` | `/liked/{userId}/prayers` | Return liked prayer summaries |
+| `POST` | `/api/v1/users/me/likes/{prayerId}` | Like a prayer as the authenticated user |
+| `PUT` | `/api/v1/users/me/likes/{prayerId}` | Idempotently ensure the current user likes a prayer |
+| `DELETE` | `/api/v1/users/me/likes/{prayerId}` | Remove the current user's like |
+| `GET` | `/api/v1/users/me/likes` | Return the authenticated user's liked prayer IDs |
+| `GET` | `/api/v1/users/me/likes/prayers` | Return the authenticated user's liked prayer summaries |
 | `GET` | `/liked/top-liked` | Return the ten most-liked prayers with like counts |
+
+Like-management routes require a bearer access token. The user is always derived
+from the token; the API does not accept a user ID for private like operations.
 
 Page requests use zero-based `page` values and accept `size` from 1 to 100.
 Prayer creation ignores any client-supplied `number`; IDs are generated by the
@@ -247,9 +324,28 @@ Run tests:
 
 Configuration is stored in `demo/src/main/resources`:
 
-- `application.properties` selects the active profile and defines shared defaults.
-- `application-dev.properties` uses an in-memory H2 database and verbose logging.
-- `application-prod.properties` uses MySQL and environment variables.
+- `application.properties` defines shared defaults and uses `prod` as the default profile.
+- `application-dev.properties` uses a disposable in-memory H2 database and verbose logging.
+- `application-test.properties` uses a dedicated in-memory H2 database for tests.
+- `application-prod.properties` uses MySQL, Flyway migrations, and environment variables.
+
+All Spring integration tests inherit a test configuration that pins the JDBC URL
+to `jdbc:h2:mem:praybook-test` and verifies that URL before the application
+context starts. Tests create/drop their schema with Hibernate and never use the
+production MySQL database. The test profile is also selected explicitly rather
+than relying on the application's default profile.
+
+Production schema changes are managed by Flyway under
+`src/main/resources/db/migration` and Hibernate runs in `validate` mode; do not
+use Hibernate `update` to change the production schema. `V1__baseline_schema.sql`
+creates the current schema for a new empty database. On the first startup against
+an existing non-empty database, Flyway baselines it at version 1 and does not run
+V1; Hibernate then validates the existing schema against the application and
+startup fails if required tables or columns are missing. Back up the database and
+verify the current schema before deploying this change. Resolve any validation
+errors with a reviewed, forward-only migration rather than changing data
+manually or enabling schema update. Development and test profiles intentionally
+disable Flyway and use disposable Hibernate-managed H2 schemas.
 
 Production database settings can be supplied with:
 
@@ -307,5 +403,7 @@ Praybook/
 Passwords are encoded with BCrypt before persistence. CSRF is disabled because
 the application exposes a stateless REST API. Prayer reads, the top-liked
 endpoint, account registration, login, refresh, and logout are public. Other
-user-specific operations require a valid access token. Creating, updating, or
-deleting prayers and listing users require an admin account.
+user-specific operations, including like management, require a valid access
+token and use the authenticated account rather than a caller-supplied user ID.
+Creating, updating, or deleting prayers and listing users require an admin
+account.

@@ -26,7 +26,7 @@ import lombok.Setter;
 @Entity
 public class Prayer {
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private long number;
     private String name;
     @Column(columnDefinition = "TEXT")

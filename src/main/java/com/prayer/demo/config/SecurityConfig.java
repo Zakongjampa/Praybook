@@ -42,17 +42,20 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST,
-                                "/api/v1/users", "/user",
-                                "/api/v1/auth/signup", "/signup",
-                                "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/login")
+                                "/api/v1/auth/signup",
+                                "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout")
                         .permitAll()
+                        .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/tsoks").authenticated()
+                        .requestMatchers("/api/v1/tsoks/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/prayer").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/prayer/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/prayer/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/prayer", "/prayer/*", "/prayerList", "/liked/top-liked")
                         .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/users", "/user").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
