@@ -11,21 +11,20 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prayer.demo.AbstractIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import com.prayer.demo.prayers.Prayer;
 import com.prayer.demo.prayers.PrayerRepo;
 
-@SpringBootTest(properties = "app.jwt.secret=dGVzdC1qd3QtaG1hYy1zaGEyNTYta2V5LW11c3QtYmUtMzItYnl0ZXM=")
 @AutoConfigureMockMvc
-class UserApiSecurityTest {
+class UserApiSecurityTest extends AbstractIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
     @Autowired
@@ -38,13 +37,14 @@ class UserApiSecurityTest {
 
     @Test
     void registrationIsPublicButStillValidatesItsRequest() throws Exception {
-        mockMvc.perform(post("/api/v1/users")
+        mockMvc.perform(post("/api/v1/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
+    @Transactional
     void signupIsPublicAndCreatesARegularUser() throws Exception {
         String username = "signup-" + UUID.randomUUID();
         String uniqueName = UUID.randomUUID().toString();
@@ -71,6 +71,77 @@ class UserApiSecurityTest {
     void listingUsersRequiresAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/users"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void privateLikeRoutesRequireAuthentication() throws Exception {
+        mockMvc.perform(get("/liked/top-liked"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users/me/likes"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/me/likes/prayers"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/users/me/likes/1"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/v1/users/me/likes/1"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/users/me/likes/1"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/liked/1"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @Transactional
+    void authenticatedUserCanOnlyAccessLikesThroughCurrentUserRoutes() throws Exception {
+        String username = "likes-" + UUID.randomUUID();
+        String uniqueName = UUID.randomUUID().toString();
+        User user = new User();
+        user.setUsername(username);
+        user.setFirstName("First-" + uniqueName);
+        user.setLastName("Last-" + uniqueName);
+        user.setHashedPassword(passwordEncoder.encode("test-password"));
+        userRepo.save(user);
+
+        Prayer prayer = new Prayer();
+        prayer.setName("liked-prayer-" + UUID.randomUUID());
+        prayer.setContent("Prayer text");
+        Prayer savedPrayer = prayerRepo.save(prayer);
+
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"test-password\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("accessToken").asText();
+
+        mockMvc.perform(post("/api/v1/users/me/likes/" + savedPrayer.getNumber())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/users/me/likes")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value(savedPrayer.getNumber()));
+
+        mockMvc.perform(get("/api/v1/users/me/likes/prayers")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].number").value(savedPrayer.getNumber()));
+
+        mockMvc.perform(get("/liked/" + user.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(delete("/api/v1/users/me/likes/" + savedPrayer.getNumber())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/v1/users/me/likes")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     @Test

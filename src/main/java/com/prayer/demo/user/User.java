@@ -1,8 +1,10 @@
 package com.prayer.demo.user;
 
 import java.util.List;
+import java.util.ArrayList;
 
 import com.prayer.demo.prayers.LikedPrayer;
+import com.prayer.demo.tsok.Tsok;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -23,7 +25,7 @@ import lombok.Setter;
 @Table(name = "users")
 public class User {
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String username;
     private String firstName;
@@ -35,5 +37,8 @@ public class User {
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.REMOVE, orphanRemoval = true)
     private List<LikedPrayer> likedPrayer;
+
+    @OneToMany(mappedBy = "owner", cascade = CascadeType.REMOVE, orphanRemoval = true)
+    private List<Tsok> tsoks = new ArrayList<>();
 
 }
