@@ -11,6 +11,8 @@ import com.prayer.demo.prayers.Prayer;
 import com.prayer.demo.prayers.PrayerDTO;
 import com.prayer.demo.prayers.PrayerMapper;
 import com.prayer.demo.prayers.PrayerRepo;
+import com.prayer.demo.user.User;
+import com.prayer.demo.user.UserRepo;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,12 +21,15 @@ import jakarta.persistence.EntityManager;
 
 @Service
 public class TsokService {
+    private static final int MAX_TSOKS_PER_USER = 3;
+
     private final TsokRepo tsokRepo;
     private final TsokParticipantRepo participantRepo;
     private final TsokLikeRepo likeRepo;
     private final PrayerRepo prayerRepo;
     private final TsokTokenService tokenService;
     private final EntityManager entityManager;
+    private final UserRepo userRepo;
 
     public TsokService(
             TsokRepo tsokRepo,
@@ -32,17 +37,26 @@ public class TsokService {
             TsokLikeRepo likeRepo,
             PrayerRepo prayerRepo,
             TsokTokenService tokenService,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            UserRepo userRepo) {
         this.tsokRepo = tsokRepo;
         this.participantRepo = participantRepo;
         this.likeRepo = likeRepo;
         this.prayerRepo = prayerRepo;
         this.tokenService = tokenService;
         this.entityManager = entityManager;
+        this.userRepo = userRepo;
     }
 
     @Transactional
-    public TsokCreatedResponse create(TsokRequest request, String baseUrl) {
+    public TsokCreatedResponse create(TsokRequest request, String baseUrl, String username) {
+        User owner = userRepo.findByUsernameIgnoreCaseForUpdate(username)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        if (tsokRepo.countByOwnerId(owner.getId()) >= MAX_TSOKS_PER_USER) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "An account can have at most " + MAX_TSOKS_PER_USER + " Tsoks");
+        }
+
         List<Prayer> prayers = getPrayersInOrder(request.prayerIds());
         String shareToken = tokenService.createToken();
         String manageToken = tokenService.createToken();
@@ -51,6 +65,7 @@ public class TsokService {
         tsok.setName(request.name().trim());
         tsok.setShareTokenHash(tokenService.hash(shareToken));
         tsok.setManageTokenHash(tokenService.hash(manageToken));
+        tsok.setOwner(owner);
         tsok.replaceEntries(createEntries(prayers));
         Tsok saved = tsokRepo.save(tsok);
 
