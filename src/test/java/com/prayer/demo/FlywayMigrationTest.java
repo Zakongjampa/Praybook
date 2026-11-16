@@ -3,11 +3,19 @@ package com.prayer.demo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.prayer.demo.prayers.Prayer;
 import com.prayer.demo.prayers.PrayerRepo;
+import com.prayer.demo.books.Book;
+import com.prayer.demo.books.BookPage;
+import com.prayer.demo.books.BookPageRepo;
+import com.prayer.demo.books.BookRepo;
+import com.prayer.demo.books.Bookmark;
+import com.prayer.demo.books.BookmarkRepo;
 import com.prayer.demo.user.User;
 import com.prayer.demo.user.UserRepo;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,9 +36,18 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
     @Autowired
     private PrayerRepo prayerRepo;
 
+    @Autowired
+    private BookRepo bookRepo;
+
+    @Autowired
+    private BookPageRepo bookPageRepo;
+
+    @Autowired
+    private BookmarkRepo bookmarkRepo;
+
     @Test
     void appliesBaselineMigrationAndCreatesSchemaMatchingEntities() {
-        assertEquals(1, flyway.info().applied().length);
+        assertEquals(2, flyway.info().applied().length);
     }
 
     @Test
@@ -47,5 +64,67 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
         prayer.setName("Flyway test prayer");
         prayer.setContent("Test content");
         assertTrue(prayerRepo.saveAndFlush(prayer).getNumber() > 0);
+    }
+
+    @Test
+    @Transactional
+    void migratedSchemaEnforcesUniquePageNumbersPerBook() {
+        Book book = new Book();
+        book.setTitle("Flyway test book");
+        book = bookRepo.saveAndFlush(book);
+
+        BookPage page = new BookPage();
+        page.setBook(book);
+        page.setPageNumber(1);
+        page.setContent("First page");
+        bookPageRepo.saveAndFlush(page);
+
+        BookPage duplicate = new BookPage();
+        duplicate.setBook(book);
+        duplicate.setPageNumber(1);
+        duplicate.setContent("Duplicate page");
+        assertThrows(DataIntegrityViolationException.class, () -> bookPageRepo.saveAndFlush(duplicate));
+    }
+
+    @Test
+    @Transactional
+    void migratedSchemaEnforcesPositivePageNumbers() {
+        Book book = new Book();
+        book.setTitle("Page constraint test book");
+        book = bookRepo.saveAndFlush(book);
+
+        BookPage invalidPage = new BookPage();
+        invalidPage.setBook(book);
+        invalidPage.setPageNumber(0);
+        invalidPage.setContent("Invalid page");
+        assertThrows(DataIntegrityViolationException.class, () -> bookPageRepo.saveAndFlush(invalidPage));
+    }
+
+    @Test
+    @Transactional
+    void migratedSchemaEnforcesUniqueUserAndPageBookmarks() {
+        Book book = new Book();
+        book.setTitle("Bookmark constraint test book");
+        book = bookRepo.saveAndFlush(book);
+
+        BookPage page = new BookPage();
+        page.setBook(book);
+        page.setPageNumber(1);
+        page.setContent("Bookmarkable page");
+        page = bookPageRepo.saveAndFlush(page);
+
+        User user = new User();
+        user.setUsername("flyway-bookmark-test-user");
+        user = userRepo.saveAndFlush(user);
+
+        Bookmark bookmark = new Bookmark();
+        bookmark.setUser(user);
+        bookmark.setBookPage(page);
+        bookmarkRepo.saveAndFlush(bookmark);
+
+        Bookmark duplicate = new Bookmark();
+        duplicate.setUser(user);
+        duplicate.setBookPage(page);
+        assertThrows(DataIntegrityViolationException.class, () -> bookmarkRepo.saveAndFlush(duplicate));
     }
 }

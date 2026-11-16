@@ -48,6 +48,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout")
                         .permitAll()
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/books/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/books", "/api/v1/books/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/tsoks").authenticated()
                         .requestMatchers("/api/v1/tsoks/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/prayer").hasRole("ADMIN")

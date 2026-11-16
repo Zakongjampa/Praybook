@@ -53,6 +53,9 @@ flowchart LR
 erDiagram
 	USER ||--o{ LIKED_PRAYER : creates
 	PRAYER ||--o{ LIKED_PRAYER : receives
+	BOOK ||--o{ BOOK_PAGE : contains
+	USER ||--o{ BOOKMARK : creates
+	BOOK_PAGE ||--o{ BOOKMARK : identifies
 
 	USER {
 		long id PK
@@ -69,6 +72,23 @@ erDiagram
 		long user_id FK
 		long prayer_id FK
 	}
+	BOOK {
+		long id PK
+		string title
+		string publication_status
+	}
+	BOOK_PAGE {
+		long id PK
+		long book_id FK
+		int page_number
+		text content
+	}
+	BOOKMARK {
+		long id PK
+		long user_id FK
+		long book_page_id FK
+		timestamp created_at
+	}
 ```
 
 ## API Reference
@@ -80,7 +100,8 @@ authentication as described below.
 The interactive API reference is available at `http://localhost:8080/swagger-ui/index.html`;
 the generated OpenAPI document is at `/v3/api-docs`. Swagger UI is public, and
 the **Authorize** button accepts a JWT bearer access token for protected
-operations.
+operations. Paginated endpoints return a stable JSON shape with `content` and a
+`page` object containing `size`, `number`, `totalElements`, and `totalPages`.
 
 ### Prayers
 
@@ -105,6 +126,55 @@ Example response from `GET /prayer/names`:
 ```
 
 Use the returned `number` to fetch the selected prayer with `GET /prayer/{id}`.
+
+### Books, pages, and bookmarks
+
+Books are a shared catalog curated by administrators. Public catalog and page
+reads return only `PUBLISHED` books; drafts are not publicly addressable. Page
+content is stored as Markdown text. A frontend should use one shared renderer,
+disable raw HTML, and sanitize generated HTML if rendering plugins can emit it.
+Only ingest content Praybook may distribute, and preserve its source, license,
+and attribution in the book metadata. The supported authoring subset is headings,
+paragraphs, emphasis, lists, and block quotes; use a blank line between paragraphs
+and Markdown's two trailing spaces when a deliberate line break is needed.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/v1/books?page=0&size=20&query=morning` | Search published books by title or author |
+| `GET` | `/api/v1/books/{bookId}` | Get published book metadata |
+| `GET` | `/api/v1/books/{bookId}/pages?page=0&size=50` | List published page numbers in order |
+| `GET` | `/api/v1/books/{bookId}/pages/{pageNumber}` | Read page content and previous/next page numbers |
+| `GET` | `/api/v1/admin/books?page=0&size=20` | List all books, including drafts (admin) |
+| `GET` | `/api/v1/admin/books/{bookId}` | Get book metadata, including drafts (admin) |
+| `POST` | `/api/v1/admin/books` | Create a book (admin; defaults to `DRAFT`) |
+| `PUT` | `/api/v1/admin/books/{bookId}` | Update metadata or publication status (admin) |
+| `DELETE` | `/api/v1/admin/books/{bookId}` | Delete book, pages, and bookmarks (admin) |
+| `GET` | `/api/v1/admin/books/{bookId}/pages/{pageNumber}` | Read a page from a draft or published book (admin) |
+| `POST` | `/api/v1/admin/books/{bookId}/pages` | Add a page (admin) |
+| `PUT` | `/api/v1/admin/books/{bookId}/pages/{pageNumber}` | Update page content or number (admin) |
+| `DELETE` | `/api/v1/admin/books/{bookId}/pages/{pageNumber}` | Delete page and its bookmarks (admin) |
+| `GET` | `/api/v1/users/me/bookmarks?page=0&size=20` | List the signed-in user's bookmarks |
+| `POST` | `/api/v1/users/me/bookmarks/{bookId}/pages/{pageNumber}` | Bookmark a published page (login required) |
+| `DELETE` | `/api/v1/users/me/bookmarks/{bookId}/pages/{pageNumber}` | Remove the signed-in user's bookmark |
+
+Create a book with a request such as:
+
+```json
+{
+  "title": "Example prayer book",
+  "author": "Author name",
+  "description": "A short description",
+  "language": "en",
+  "source": "Source URL or publication",
+  "license": "Public domain",
+  "attribution": "Attribution details",
+  "publicationStatus": "DRAFT"
+}
+```
+
+Add page text as Markdown using `{"pageNumber":1,"content":"## Opening\\n\\nPrayer text."}`.
+Bookmark requests derive account identity from the bearer token; clients cannot
+choose a user ID. Book/page and bookmark listings are paginated (maximum 100).
 
 ### Shared Tsok prayer sequences
 
@@ -338,14 +408,16 @@ than relying on the application's default profile.
 Production schema changes are managed by Flyway under
 `src/main/resources/db/migration` and Hibernate runs in `validate` mode; do not
 use Hibernate `update` to change the production schema. `V1__baseline_schema.sql`
-creates the current schema for a new empty database. On the first startup against
-an existing non-empty database, Flyway baselines it at version 1 and does not run
-V1; Hibernate then validates the existing schema against the application and
-startup fails if required tables or columns are missing. Back up the database and
-verify the current schema before deploying this change. Resolve any validation
-errors with a reviewed, forward-only migration rather than changing data
-manually or enabling schema update. Development and test profiles intentionally
-disable Flyway and use disposable Hibernate-managed H2 schemas.
+creates the original schema for a new database; subsequent migrations such as
+`V2__create_books_pages_and_bookmarks.sql` add newer features. On the first
+startup against an existing non-empty database, Flyway baselines it at version 1,
+skips V1, and applies later migrations; Hibernate then validates the existing
+schema against the application and startup fails if required tables or columns
+are missing. Back up the database and verify the current schema before deploying
+this change. Resolve any validation errors with a reviewed, forward-only migration
+rather than changing data manually or enabling schema update. Development and test
+profiles intentionally disable Flyway and use disposable Hibernate-managed H2
+schemas.
 
 Production database settings can be supplied with:
 
@@ -403,7 +475,7 @@ Praybook/
 Passwords are encoded with BCrypt before persistence. CSRF is disabled because
 the application exposes a stateless REST API. Prayer reads, the top-liked
 endpoint, account registration, login, refresh, and logout are public. Other
-user-specific operations, including like management, require a valid access
+user-specific operations, including likes and bookmarks, require a valid access
 token and use the authenticated account rather than a caller-supplied user ID.
-Creating, updating, or deleting prayers and listing users require an admin
-account.
+Creating, updating, or deleting prayers, books, or book pages and listing users
+require an admin account. Public book reads include published books only.
