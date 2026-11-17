@@ -65,6 +65,9 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
     void accountDataRequiresAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/users/me"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/me")
+                        .header("Authorization", "Bearer invalid-token"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -75,7 +78,7 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
 
     @Test
     void privateLikeRoutesRequireAuthentication() throws Exception {
-        mockMvc.perform(get("/liked/top-liked"))
+        mockMvc.perform(get("/api/v1/liked/top-liked"))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/users/me/likes"))
                 .andExpect(status().isUnauthorized());
@@ -87,7 +90,7 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(delete("/api/v1/users/me/likes/1"))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/liked/1"))
+        mockMvc.perform(get("/api/v1/liked/1"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -130,7 +133,7 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].number").value(savedPrayer.getNumber()));
 
-        mockMvc.perform(get("/liked/" + user.getId())
+        mockMvc.perform(get("/api/v1/liked/" + user.getId())
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNotFound());
 
@@ -177,29 +180,29 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
         String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString())
                 .get("accessToken").asText();
 
-        mockMvc.perform(get("/prayer"))
+        mockMvc.perform(get("/api/v1/prayer"))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/prayer/" + savedPrayer.getNumber()))
+        mockMvc.perform(get("/api/v1/prayer/" + savedPrayer.getNumber()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value(savedPrayer.getName()));
 
-        mockMvc.perform(get("/prayer/" + Long.MAX_VALUE))
+        mockMvc.perform(get("/api/v1/prayer/" + Long.MAX_VALUE))
                 .andExpect(status().isNotFound());
 
-        mockMvc.perform(post("/prayer")
+        mockMvc.perform(post("/api/v1/prayer")
                         .header("Authorization", "Bearer " + accessToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Prayer\",\"content\":\"Text\"}"))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(put("/prayer/1")
+        mockMvc.perform(put("/api/v1/prayer/1")
                         .header("Authorization", "Bearer " + accessToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Prayer\",\"content\":\"Updated text\"}"))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(delete("/prayer/1")
+        mockMvc.perform(delete("/api/v1/prayer/1")
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isForbidden());
     }
@@ -210,10 +213,11 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
         String username = "jwt-test-" + UUID.randomUUID();
         User user = new User();
         user.setUsername(username);
+        user.setEmail("me-" + UUID.randomUUID() + "@example.com");
         user.setFirstName("JWT");
         user.setLastName("Test");
         user.setHashedPassword(passwordEncoder.encode("test-password"));
-        userRepo.save(user);
+        User savedUser = userRepo.save(user);
 
         MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -227,7 +231,11 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
 
         mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value(username));
+                .andExpect(jsonPath("$.id").value(savedUser.getId()))
+                .andExpect(jsonPath("$.username").value(username))
+                .andExpect(jsonPath("$.email").value(savedUser.getEmail()))
+                .andExpect(jsonPath("$.firstName").value("JWT"))
+                .andExpect(jsonPath("$.lastName").value("Test"));
 
         MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)

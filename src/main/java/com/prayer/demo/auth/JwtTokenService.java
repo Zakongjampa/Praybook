@@ -40,20 +40,23 @@ public class JwtTokenService {
                     "JWT_SECRET must decode to at least 32 bytes. Generate one with: openssl rand -base64 32");
         }
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
-        if (accessTokenTtlMillis < 1) {
-            throw new IllegalArgumentException("JWT access-token TTL must be positive");
+        if (accessTokenTtlMillis < 1_000) {
+            throw new IllegalArgumentException(
+                    "JWT access-token TTL must be at least 1000 milliseconds because JWT dates use second precision");
         }
         this.accessTokenTtlMillis = accessTokenTtlMillis;
     }
 
     public String createAccessToken(User user) {
         Instant now = Instant.now();
+        Date issuedAt = Date.from(now);
+        Date expiration = Date.from(now.plusMillis(accessTokenTtlMillis));
         return Jwts.builder()
                 .setSubject(user.getUsername())
                 .claim("token_type", "access")
                 .claim("roles", user.isAdmin() ? "ROLE_ADMIN" : "ROLE_USER")
-                .setIssuedAt(Date.from(now))
-                .setExpiration(Date.from(now.plusMillis(accessTokenTtlMillis)))
+                .setIssuedAt(issuedAt)
+                .setExpiration(expiration)
                 .signWith(signingKey)
                 .compact();
     }

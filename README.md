@@ -1,13 +1,14 @@
 # Prayer Book API
 
 Java Spring Boot REST API for a prayer book application. The API manages users,
-prayers, and prayer likes, and is deployable to Railway or another platform that
-provides a Java runtime and MySQL database.
+prayers and likes, books and bookmarks, and shared Tsok prayer sequences. It can
+be deployed to Railway or another platform that provides a Java runtime and a
+MySQL database.
 
 ## Technology Stack
 
 - Java 17 source compatibility
-- Spring Boot 4.1.0
+- Spring Boot 4.0.3
 - Spring Web MVC for REST endpoints
 - Spring Data JPA and Hibernate for persistence
 - MySQL for production and H2 for the development/test profile
@@ -38,13 +39,12 @@ flowchart LR
 
 | Package | Responsibility |
 | --- | --- |
-| `controller` | HTTP routes, request validation, status codes, and response bodies |
-| `Service` | User, prayer, and like business operations |
-| `Repo` | Spring Data JPA repositories and database queries |
-| `utility` | JPA entities such as `User`, `Prayer`, and `LikedPrayer` |
-| `dto` | Request and response models exposed by the API |
-| `mapper` | Conversion between entities and DTOs |
-| `config` | Spring Security, password encoding, and CORS configuration |
+| `auth` | Signup/login, JWT authentication, and refresh-token lifecycle |
+| `books` | Book catalog, pages, bookmarks, favorites, DTOs, repositories, services, and controllers |
+| `config` | Spring Security, OpenAPI, and API error responses |
+| `prayers` | Prayer catalog, account likes, and popularity endpoints |
+| `tsok` | Shared prayer sequences, guest progress, and guest likes |
+| `user` | User accounts, profile management, and admin bootstrap |
 | `aop` | Logging around service-layer calls |
 
 ### Data Model
@@ -56,11 +56,19 @@ erDiagram
 	BOOK ||--o{ BOOK_PAGE : contains
 	USER ||--o{ BOOKMARK : creates
 	BOOK_PAGE ||--o{ BOOKMARK : identifies
+	USER ||--o{ BOOK_FAVORITE : creates
+	BOOK ||--o{ BOOK_FAVORITE : receives
+	USER o|--o{ TSOK : owns
+	TSOK ||--o{ TSOK_ENTRY : contains
+	PRAYER ||--o{ TSOK_ENTRY : includes
+	TSOK ||--o{ TSOK_PARTICIPANT : has
+	TSOK_PARTICIPANT ||--o{ TSOK_LIKE : creates
+	PRAYER ||--o{ TSOK_LIKE : receives
 
 	USER {
 		long id PK
 		string username
-		string password
+		string hashed_password
 	}
 	PRAYER {
 		long number PK
@@ -89,6 +97,36 @@ erDiagram
 		long book_page_id FK
 		timestamp created_at
 	}
+	BOOK_FAVORITE {
+		long id PK
+		long user_id FK
+		long book_id FK
+		timestamp created_at
+	}
+	TSOK {
+		long id PK
+		long owner_id FK "nullable"
+		string name
+		string share_token_hash
+		string manage_token_hash
+	}
+	TSOK_ENTRY {
+		long id PK
+		long tsok_id FK
+		long prayer_id FK
+		int position
+	}
+	TSOK_PARTICIPANT {
+		long id PK
+		long tsok_id FK
+		string token_hash
+		int position
+	}
+	TSOK_LIKE {
+		long id PK
+		long participant_id FK
+		long prayer_id FK
+	}
 ```
 
 ## API Reference
@@ -102,21 +140,23 @@ the generated OpenAPI document is at `/v3/api-docs`. Swagger UI is public, and
 the **Authorize** button accepts a JWT bearer access token for protected
 operations. Paginated endpoints return a stable JSON shape with `content` and a
 `page` object containing `size`, `number`, `totalElements`, and `totalPages`.
+Invalid request bodies return `400 Bad Request` with a `fieldErrors` array
+identifying each invalid field and its validation message.
 
 ### Prayers
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/prayer` | Create a prayer |
-| `GET` | `/prayer?page=0&size=10` | Return a page of prayers ordered by like count |
-| `GET` | `/prayer/{id}` | Return one prayer |
-| `GET` | `/prayer/names` | Return only the names of all prayers |
-| `GET` | `/prayer/search?query=morning` | Search prayer names |
-| `GET` | `/prayerList?page=0&size=10` | Backward-compatible alias for the paginated prayer list |
-| `PUT` | `/prayer/{id}` | Update a prayer |
-| `DELETE` | `/prayer/{id}` | Delete a prayer |
+| `POST` | `/api/v1/prayer` | Create a prayer |
+| `GET` | `/api/v1/prayer?page=0&size=10` | Return a page of prayers ordered by like count |
+| `GET` | `/api/v1/prayer/{id}` | Return one prayer |
+| `GET` | `/api/v1/prayer/names` | Return only the names of all prayers |
+| `GET` | `/api/v1/prayer/search?query=morning` | Search prayer names |
+| `GET` | `/api/v1/prayerList?page=0&size=10` | Backward-compatible alias for the paginated prayer list |
+| `PUT` | `/api/v1/prayer/{id}` | Update a prayer |
+| `DELETE` | `/api/v1/prayer/{id}` | Delete a prayer |
 
-Example response from `GET /prayer/names`:
+Example response from `GET /api/v1/prayer/names`:
 
 ```json
 [
@@ -125,7 +165,8 @@ Example response from `GET /prayer/names`:
 ]
 ```
 
-Use the returned `number` to fetch the selected prayer with `GET /prayer/{id}`.
+Use the returned `number` to fetch the selected prayer with
+`GET /api/v1/prayer/{id}`.
 
 ### Books, pages, and bookmarks
 
@@ -146,6 +187,7 @@ and Markdown's two trailing spaces when a deliberate line break is needed.
 | `GET` | `/api/v1/books/{bookId}/pages/{pageNumber}` | Read page content and previous/next page numbers |
 | `GET` | `/api/v1/admin/books?page=0&size=20` | List all books, including drafts (admin) |
 | `GET` | `/api/v1/admin/books/{bookId}` | Get book metadata, including drafts (admin) |
+| `GET` | `/api/v1/admin/books/{bookId}/pages?page=0&size=50` | List page numbers, including drafts (admin) |
 | `POST` | `/api/v1/admin/books` | Create a book (admin; defaults to `DRAFT`) |
 | `PUT` | `/api/v1/admin/books/{bookId}` | Update metadata or publication status (admin) |
 | `DELETE` | `/api/v1/admin/books/{bookId}` | Delete book, pages, and bookmarks (admin) |
@@ -156,6 +198,11 @@ and Markdown's two trailing spaces when a deliberate line break is needed.
 | `GET` | `/api/v1/users/me/bookmarks?page=0&size=20` | List the signed-in user's bookmarks |
 | `POST` | `/api/v1/users/me/bookmarks/{bookId}/pages/{pageNumber}` | Bookmark a published page (login required) |
 | `DELETE` | `/api/v1/users/me/bookmarks/{bookId}/pages/{pageNumber}` | Remove the signed-in user's bookmark |
+| `GET` | `/api/v1/users/me/favorites` | List the signed-in user's published favorite books |
+| `GET` | `/api/v1/users/me/favorites/ids` | List published favorite book IDs for quick favorite-state checks |
+| `POST` | `/api/v1/users/me/favorites/{bookId}` | Favorite a published book (login required) |
+| `PUT` | `/api/v1/users/me/favorites/{bookId}` | Ensure a book is favorited; safe to repeat |
+| `DELETE` | `/api/v1/users/me/favorites/{bookId}` | Remove the signed-in user's book favorite |
 
 Create a book with a request such as:
 
@@ -173,8 +220,16 @@ Create a book with a request such as:
 ```
 
 Add page text as Markdown using `{"pageNumber":1,"content":"## Opening\\n\\nPrayer text."}`.
+Content is limited to 65,535 UTF-8 bytes to fit the MySQL `TEXT` column.
 Bookmark requests derive account identity from the bearer token; clients cannot
 choose a user ID. Book/page and bookmark listings are paginated (maximum 100).
+Book favorites are account-specific, do not accept a user ID, and return published
+books in most-recently-favorited order. Draft or unpublished books are not exposed
+through favorites.
+For a directly insertable five-page Tibetan sample, run
+`mysql --default-character-set=utf8mb4 -u <username> -p Prayer < src/main/resources/db/manual/insert_tibetan_sample_book.sql`
+against MySQL. It inserts the book as `PUBLISHED` so it appears in the public
+catalog; the original sample text is illustrative, not canonical liturgy.
 
 ### Shared Tsok prayer sequences
 
@@ -243,6 +298,11 @@ aliases have been removed. The server always assigns non-admin access and stores
 only a BCrypt password hash. Registration returns `201`; duplicate usernames
 or emails return `409`.
 
+Call `GET /api/v1/users/me` with the access token from login to verify
+authentication and retrieve the current profile (`id`, `username`, `email`,
+`firstName`, and `lastName`). A `200` response confirms the token is valid; a
+missing, invalid, or expired token returns `401 Unauthorized`.
+
 Signup request:
 
 ```json
@@ -283,8 +343,11 @@ zero-based pages and a page size from 1 to 100.
 Set `JWT_SECRET` to a Base64-encoded random key of at least 32 bytes before
 starting the application. Access/refresh token lifetimes can be configured with
 `JWT_ACCESS_TOKEN_TTL_MS` and `JWT_REFRESH_TOKEN_TTL_MS`; the defaults are 15
-minutes and 7 days. Admin privileges are never accepted during public
-registration and must be provisioned through a trusted administrative process.
+minutes and 7 days. JWT `iat` is the current UTC issue time and `exp` is that
+time plus the access-token lifetime; JWT date claims have one-second precision.
+The access-token lifetime must be at least 1,000 milliseconds. Admin privileges
+are never accepted during public registration and must be provisioned through a
+trusted administrative process.
 
 ### One-time admin provisioning
 
@@ -346,7 +409,7 @@ Authorization: Bearer <accessToken>
 | `DELETE` | `/api/v1/users/me/likes/{prayerId}` | Remove the current user's like |
 | `GET` | `/api/v1/users/me/likes` | Return the authenticated user's liked prayer IDs |
 | `GET` | `/api/v1/users/me/likes/prayers` | Return the authenticated user's liked prayer summaries |
-| `GET` | `/liked/top-liked` | Return the ten most-liked prayers with like counts |
+| `GET` | `/api/v1/liked/top-liked` | Return the ten most-liked prayers with like counts |
 
 Like-management routes require a bearer access token. The user is always derived
 from the token; the API does not accept a user ID for private like operations.
@@ -365,7 +428,7 @@ returns `204 No Content`. Missing prayer or user IDs return `404 Not Found`.
 - MySQL for the default production profile, or use the development profile with H2
 - A database named `Prayer` when using MySQL
 
-From the `demo` directory:
+From the repository root:
 
 ```bash
 ./mvnw spring-boot:run
@@ -392,12 +455,17 @@ Run tests:
 
 ## Configuration
 
-Configuration is stored in `demo/src/main/resources`:
+Configuration is stored in `src/main/resources`:
 
 - `application.properties` defines shared defaults and uses `prod` as the default profile.
 - `application-dev.properties` uses a disposable in-memory H2 database and verbose logging.
 - `application-test.properties` uses a dedicated in-memory H2 database for tests.
 - `application-prod.properties` uses MySQL, Flyway migrations, and environment variables.
+
+Docker Compose explicitly activates the `dev` profile, which uses disposable
+in-memory H2 and disables Flyway. It is for local development, not a production
+deployment; use the `prod` profile and configure a persistent MySQL database in
+production. Compose also requires `JWT_SECRET` to be set in the shell or `.env`.
 
 All Spring integration tests inherit a test configuration that pins the JDBC URL
 to `jdbc:h2:mem:praybook-test` and verifies that URL before the application
@@ -409,7 +477,8 @@ Production schema changes are managed by Flyway under
 `src/main/resources/db/migration` and Hibernate runs in `validate` mode; do not
 use Hibernate `update` to change the production schema. `V1__baseline_schema.sql`
 creates the original schema for a new database; subsequent migrations such as
-`V2__create_books_pages_and_bookmarks.sql` add newer features. On the first
+`V2__create_books_pages_and_bookmarks.sql` and `V3__create_book_favorites.sql`
+add newer features. On the first
 startup against an existing non-empty database, Flyway baselines it at version 1,
 skips V1, and applies later migrations; Hibernate then validates the existing
 schema against the application and startup fails if required tables or columns
@@ -419,7 +488,7 @@ rather than changing data manually or enabling schema update. Development and te
 profiles intentionally disable Flyway and use disposable Hibernate-managed H2
 schemas.
 
-Production database settings can be supplied with:
+For local MySQL testing, database settings can be supplied with:
 
 ```bash
 export DB_URL='jdbc:mysql://localhost:3306/Prayer?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
@@ -428,7 +497,12 @@ export DB_PASSWORD='your-password'
 export PORT=8080
 ```
 
-If upgrading a database created by an older version, apply
+These credentials and the disabled-SSL JDBC option are local examples only. In
+production, use a dedicated database account, TLS where supported, and a secrets
+manager or protected environment variables.
+
+For a legacy database that still has both unique indexes on `users.first_name`
+and `users.last_name`, apply
 `src/main/resources/db/manual/remove_legacy_user_name_unique_indexes.sql` once. It drops
 the legacy unique indexes on `users.first_name` and `users.last_name`; those
 fields are not unique, while username and email are checked during registration.
@@ -438,36 +512,57 @@ deployed frontend origin `https://prayer-frontend-eight.vercel.app` through CORS
 
 ## Deployment
 
-The repository contains the Maven project under `demo`, so a deployment service
-should use `demo` as the working directory and run:
+The Maven project is at the repository root. A deployment service can build and
+run it with the `prod` profile and production database settings:
 
 ```bash
 ./mvnw spring-boot:run
 ```
 
 For a packaged deployment, build with `./mvnw clean package` and run the generated
-JAR from `demo/target`. Set `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and `PORT` in
-the deployment environment rather than committing credentials.
+JAR from `target`. Set `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, and
+`PORT` in the deployment environment rather than committing credentials.
 
 ## Repository Layout
 
 ```text
 Praybook/
+├── .github/
+├── .mvn/wrapper/
+├── .vscode/
+├── compose.yaml
+├── Dockerfile
+├── mvnw
 ├── README.md
-└── demo/
-	├── pom.xml
-	├── mvnw
-	└── src/
-		├── main/java/com/prayer/demo/
-		│   ├── aop/
-		│   ├── config/
-		│   ├── controller/
-		│   ├── dto/
-		│   ├── mapper/
-		│   ├── Repo/
-		│   ├── Service/
-		│   └── utility/
-		└── test/java/com/prayer/demo/
+├── pom.xml
+└── src/
+	├── main/
+	│   ├── java/com/prayer/demo/
+	│   │   ├── aop/       # Service logging aspect
+	│   │   ├── auth/      # JWT auth and refresh tokens
+	│   │   ├── books/     # Books, pages, bookmarks, and favorites
+	│   │   ├── config/    # Security, OpenAPI, and API error handling
+	│   │   ├── prayers/   # Prayers and likes
+	│   │   ├── tsok/      # Shared prayer sequences
+	│   │   ├── user/      # Accounts and admin bootstrap
+	│   │   └── DemoApplication.java
+	│   └── resources/
+	│       ├── application*.properties
+	│       └── db/
+	│           ├── manual/
+	│           └── migration/
+	└── test/
+	    ├── java/com/prayer/demo/
+	    │   ├── auth/
+	    │   ├── books/
+	    │   ├── config/
+	    │   ├── tsok/
+	    │   ├── user/
+	    │   ├── AbstractIntegrationTest.java
+	    │   ├── DemoApplicationTests.java
+	    │   ├── FlywayMigrationTest.java
+	    │   └── OpenApiTest.java
+	    └── resources/
 ```
 
 ## Security Notes
@@ -477,5 +572,7 @@ the application exposes a stateless REST API. Prayer reads, the top-liked
 endpoint, account registration, login, refresh, and logout are public. Other
 user-specific operations, including likes and bookmarks, require a valid access
 token and use the authenticated account rather than a caller-supplied user ID.
+Book favorites are also private to the authenticated user; only published books
+are returned.
 Creating, updating, or deleting prayers, books, or book pages and listing users
 require an admin account. Public book reads include published books only.

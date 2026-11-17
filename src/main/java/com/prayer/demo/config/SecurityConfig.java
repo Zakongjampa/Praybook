@@ -52,10 +52,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/books", "/api/v1/books/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/tsoks").authenticated()
                         .requestMatchers("/api/v1/tsoks/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/prayer").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/prayer/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/prayer/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/prayer", "/prayer/*", "/prayerList", "/liked/top-liked")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/prayer").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/prayer/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/prayer/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/prayer", "/api/v1/prayer/*", "/api/v1/prayerList",
+                                "/api/v1/prayer/names", "/api/v1/prayer/search", "/api/v1/liked/top-liked")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
                         .anyRequest().authenticated())
