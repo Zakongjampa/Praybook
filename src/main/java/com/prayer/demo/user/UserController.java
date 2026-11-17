@@ -49,7 +49,8 @@ public class UserController {
 
     @GetMapping("/api/v1/users/me")
     @Operation(summary = "Get my profile", description =
-            "Input: no body; uses the bearer token. Output: the signed-in user's id, username, email, first name, and last name.")
+            "Verifies the bearer access token and returns the authenticated user's id, username, email, first name, "
+                    + "and last name. Returns 401 if the token is missing, invalid, or expired.")
     public ResponseEntity<UserResponseDTO> getCurrentUser(Authentication authentication) {
         return ResponseEntity.ok(service.getCurrentUser(authentication.getName()));
     }

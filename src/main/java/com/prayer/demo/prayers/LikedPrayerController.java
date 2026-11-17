@@ -10,7 +10,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 @CrossOrigin(origins = {"http://localhost:5175", "https://prayer-frontend-eight.vercel.app"})
-@RequestMapping("/liked")
+@RequestMapping("/api/v1/liked")
 @RestController
 @Tag(name = "Popular prayers", description = "Public prayer popularity summaries.")
 public class LikedPrayerController {

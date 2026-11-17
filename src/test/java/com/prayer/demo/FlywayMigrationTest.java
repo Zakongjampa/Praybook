@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.prayer.demo.prayers.Prayer;
 import com.prayer.demo.prayers.PrayerRepo;
 import com.prayer.demo.books.Book;
+import com.prayer.demo.books.BookFavorite;
+import com.prayer.demo.books.BookFavoriteRepo;
 import com.prayer.demo.books.BookPage;
 import com.prayer.demo.books.BookPageRepo;
 import com.prayer.demo.books.BookRepo;
@@ -45,9 +47,12 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
     @Autowired
     private BookmarkRepo bookmarkRepo;
 
+    @Autowired
+    private BookFavoriteRepo bookFavoriteRepo;
+
     @Test
     void appliesBaselineMigrationAndCreatesSchemaMatchingEntities() {
-        assertEquals(2, flyway.info().applied().length);
+        assertEquals(3, flyway.info().applied().length);
     }
 
     @Test
@@ -126,5 +131,27 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
         duplicate.setUser(user);
         duplicate.setBookPage(page);
         assertThrows(DataIntegrityViolationException.class, () -> bookmarkRepo.saveAndFlush(duplicate));
+    }
+
+    @Test
+    @Transactional
+    void migratedSchemaEnforcesUniqueUserAndBookFavorites() {
+        Book book = new Book();
+        book.setTitle("Favorite constraint test book");
+        book = bookRepo.saveAndFlush(book);
+
+        User user = new User();
+        user.setUsername("flyway-book-favorite-test-user");
+        user = userRepo.saveAndFlush(user);
+
+        BookFavorite favorite = new BookFavorite();
+        favorite.setUser(user);
+        favorite.setBook(book);
+        bookFavoriteRepo.saveAndFlush(favorite);
+
+        BookFavorite duplicate = new BookFavorite();
+        duplicate.setUser(user);
+        duplicate.setBook(book);
+        assertThrows(DataIntegrityViolationException.class, () -> bookFavoriteRepo.saveAndFlush(duplicate));
     }
 }

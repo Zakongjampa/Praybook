@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 
@@ -28,6 +29,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 @CrossOrigin(origins = {"http://localhost:5175", "https://prayer-frontend-eight.vercel.app"})
 
 @RestController
+@RequestMapping("/api/v1")
 @Tag(name = "Prayers", description = "Browse prayers; only administrators can create, edit, or delete them.")
 public class PrayerController {
     private final PrayerService ps;
