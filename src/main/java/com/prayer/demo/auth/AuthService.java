@@ -88,6 +88,7 @@ public class AuthService {
                 "Bearer",
                 jwtTokenService.createAccessToken(user),
                 rawRefreshToken,
+                user.isAdmin() ? "ADMIN" : "USER",
                 jwtTokenService.getAccessTokenTtlSeconds(),
                 UserMapper.toDTO(user));
     }

@@ -57,6 +57,7 @@ class AuthServiceTest {
 
         assertEquals("Bearer", response.getTokenType());
         assertEquals("signed-access-token", response.getAccessToken());
+        assertEquals("USER", response.getRole());
         assertEquals(900L, response.getExpiresIn());
         assertEquals("alice", response.getUser().getUsername());
         ArgumentCaptor<RefreshToken> storedToken = ArgumentCaptor.forClass(RefreshToken.class);
@@ -68,6 +69,7 @@ class AuthServiceTest {
     @Test
     void refreshRotatesRefreshTokenAndReturnsNewAccessToken() throws Exception {
         User user = user();
+        user.setAdmin(true);
         String rawRefreshToken = "existing-refresh-token";
         RefreshToken oldToken = new RefreshToken();
         oldToken.setUser(user);
@@ -81,6 +83,7 @@ class AuthServiceTest {
         AuthResponseDTO response = authService.refresh(rawRefreshToken);
 
         assertEquals("new-access-token", response.getAccessToken());
+        assertEquals("ADMIN", response.getRole());
         assertNotEquals(rawRefreshToken, response.getRefreshToken());
         org.junit.jupiter.api.Assertions.assertTrue(oldToken.isRevoked());
         verify(refreshTokenRepo, org.mockito.Mockito.times(2)).save(any(RefreshToken.class));
