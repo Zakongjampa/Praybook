@@ -10,6 +10,7 @@ public class AuthResponseDTO {
     private String tokenType;
     private String accessToken;
     private String refreshToken;
+    private String role;
     private long expiresIn;
     private UserResponseDTO user;
 }

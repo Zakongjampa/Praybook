@@ -29,6 +29,9 @@ class OpenApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/users'].post").doesNotExist())
                 .andExpect(jsonPath("$.paths['/signup']").doesNotExist())
                 .andExpect(jsonPath("$.paths['/api/v1/admin/users/{id}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/admin/users/{id}'].get.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/users/me'].get.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/admin/books'].get.security[0].bearerAuth").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/prayer'].get").exists())
                 .andExpect(jsonPath("$.paths['/prayer']").doesNotExist())
                 .andExpect(jsonPath("$.paths['/api/v1/prayer'].get.description").isNotEmpty())
@@ -36,6 +39,7 @@ class OpenApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/users/me/favorites'].get.security[0].bearerAuth").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/users/me/favorites/{bookId}'].post").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.components.schemas.AuthResponseDTO.properties.role.type").value("string"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();

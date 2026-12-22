@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.validation.Valid;
@@ -26,6 +27,7 @@ import jakarta.validation.Valid;
 @CrossOrigin(origins = {"http://localhost:5175", "https://prayer-frontend-eight.vercel.app"})
 @RestController
 @Tag(name = "Users", description = "Signup, manage your own account, and admin user management.")
+@SecurityRequirement(name = "bearerAuth")
 public class UserController {
     private final UserService service;
 

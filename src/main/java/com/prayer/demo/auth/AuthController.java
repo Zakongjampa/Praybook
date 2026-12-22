@@ -42,14 +42,16 @@ public class AuthController {
 
     @PostMapping("/api/v1/auth/login")
     @Operation(summary = "Log in", description =
-            "Input: required username and password. Output: accessToken, refreshToken, tokenType, expiresIn, and user profile.")
+            "Input: required username and password. Output: accessToken, refreshToken, role, tokenType, expiresIn, "
+                    + "and user profile.")
     public ResponseEntity<AuthResponseDTO> login(@Valid @RequestBody LoginRequestDTO request) {
         return ResponseEntity.ok(authService.login(request.getUsername(), request.getPassword()));
     }
 
     @PostMapping("/api/v1/auth/refresh")
     @Operation(summary = "Refresh tokens", description =
-            "Input: required refreshToken. Output: a new access/refresh token pair; the supplied refresh token is invalidated.")
+            "Input: required refreshToken. Output: a new access/refresh token pair and the user's current role; "
+                    + "the supplied refresh token is invalidated.")
     public ResponseEntity<AuthResponseDTO> refresh(@Valid @RequestBody RefreshTokenRequestDTO request) {
         return ResponseEntity.ok(authService.refresh(request.getRefreshToken()));
     }
