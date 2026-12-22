@@ -29,6 +29,7 @@ public class AuthController {
     @PostMapping("/api/v1/auth/signup")
     @Operation(summary = "Sign up", description =
             "Input: username (3–50 characters), firstName, lastName, password (8–72 characters), and optional email. "
+                    + "Public signups always receive the USER role. Admin accounts are provisioned separately. "
                     + "Output: 201 and a profile containing id, username, email, firstName, and lastName.")
     public ResponseEntity<UserResponseDTO> signup(@Valid @RequestBody UserRequestDTO request) {
         UserResponseDTO created = userService.create(request);
