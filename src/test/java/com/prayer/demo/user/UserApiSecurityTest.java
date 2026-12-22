@@ -209,6 +209,47 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
 
     @Test
     @Transactional
+    void administratorCanCreateUpdateAndDeletePrayers() throws Exception {
+        String username = "admin-prayer-" + UUID.randomUUID();
+        User admin = new User();
+        admin.setUsername(username);
+        admin.setFirstName("Admin");
+        admin.setLastName("Test");
+        admin.setHashedPassword(passwordEncoder.encode("test-password"));
+        admin.setAdmin(true);
+        userRepo.save(admin);
+
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"test-password\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("accessToken").asText();
+
+        MvcResult createResult = mockMvc.perform(post("/api/v1/prayer")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Admin prayer\",\"content\":\"Prayer text\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long prayerId = objectMapper.readTree(createResult.getResponse().getContentAsString())
+                .get("number").asLong();
+
+        mockMvc.perform(put("/api/v1/prayer/" + prayerId)
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Updated prayer\",\"content\":\"Updated text\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Updated prayer"));
+
+        mockMvc.perform(delete("/api/v1/prayer/" + prayerId)
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @Transactional
     void loginRefreshesTokensAndAuthenticatesBearerRequests() throws Exception {
         String username = "jwt-test-" + UUID.randomUUID();
         User user = new User();
