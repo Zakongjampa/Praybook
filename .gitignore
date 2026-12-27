@@ -8,6 +8,7 @@ target/
 .env
 ### VS Code ###
 .vscode/
+.idea/
 
 # Compiled class file 
 *.class
