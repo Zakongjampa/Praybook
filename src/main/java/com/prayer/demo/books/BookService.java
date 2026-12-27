@@ -8,15 +8,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.prayer.demo.tsok.TsokEntryRepo;
 
 @Service
 public class BookService {
     private final BookRepo bookRepo;
     private final BookPageRepo pageRepo;
+    private final TsokEntryRepo tsokEntryRepo;
 
-    public BookService(BookRepo bookRepo, BookPageRepo pageRepo) {
+    public BookService(BookRepo bookRepo, BookPageRepo pageRepo, TsokEntryRepo tsokEntryRepo) {
         this.bookRepo = bookRepo;
         this.pageRepo = pageRepo;
+        this.tsokEntryRepo = tsokEntryRepo;
     }
 
     @Transactional(readOnly = true)
@@ -52,6 +55,11 @@ public class BookService {
     public BookDTO updateBook(Long bookId, BookRequestDTO request) {
         Book book = bookRepo.findById(bookId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found"));
+        if (request.publicationStatus() != BookPublicationStatus.PUBLISHED
+                && tsokEntryRepo.existsByBook_Id(bookId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Remove this book from its Tsoks before unpublishing it");
+        }
         BookMapper.update(book, request);
         return BookMapper.toDTO(bookRepo.saveAndFlush(book));
     }
@@ -60,6 +68,10 @@ public class BookService {
     public void deleteBook(Long bookId) {
         Book book = bookRepo.findById(bookId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found"));
+        if (tsokEntryRepo.existsByBook_Id(bookId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Remove this book from its Tsoks before deleting it");
+        }
         bookRepo.delete(book);
     }
 

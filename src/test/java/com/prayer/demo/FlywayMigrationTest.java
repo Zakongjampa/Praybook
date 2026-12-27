@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.charset.StandardCharsets;
+
 import com.prayer.demo.prayers.Prayer;
 import com.prayer.demo.prayers.PrayerRepo;
 import com.prayer.demo.books.Book;
@@ -22,9 +24,11 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import jakarta.persistence.EntityManager;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:praybook-test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate"
 })
@@ -37,6 +41,9 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private PrayerRepo prayerRepo;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private BookRepo bookRepo;
@@ -52,7 +59,7 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
 
     @Test
     void appliesBaselineMigrationAndCreatesSchemaMatchingEntities() {
-        assertEquals(3, flyway.info().applied().length);
+        assertEquals(6, flyway.info().applied().length);
     }
 
     @Test
@@ -68,7 +75,23 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
         Prayer prayer = new Prayer();
         prayer.setName("Flyway test prayer");
         prayer.setContent("Test content");
+        prayer.setSourceBook("Prayer Book");
         assertTrue(prayerRepo.saveAndFlush(prayer).getNumber() > 0);
+    }
+
+    @Test
+    @Transactional
+    void migratedSchemaStoresLongTibetanPrayerContent() {
+        String content = "བོད་".repeat(6_000);
+        assertTrue(content.getBytes(StandardCharsets.UTF_8).length > 65_535);
+
+        Prayer prayer = new Prayer();
+        prayer.setName("Long Tibetan prayer");
+        prayer.setContent(content);
+        long id = prayerRepo.saveAndFlush(prayer).getNumber();
+
+        entityManager.clear();
+        assertEquals(content, prayerRepo.findById(id).orElseThrow().getContent());
     }
 
     @Test

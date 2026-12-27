@@ -197,6 +197,34 @@ class BookApiTest extends AbstractIntegrationTest {
 
     @Test
     @Transactional
+    void bookUsedInTsokCannotBeUnpublishedOrDeleted() throws Exception {
+        Book book = createBook("Shared book", BookPublicationStatus.PUBLISHED);
+        String ownerToken = createAccessToken(false);
+        String adminToken = createAccessToken(true);
+
+        mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Shared books\",\"type\":\"BOOK\",\"bookIds\":["
+                                + book.getId() + "]}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(put("/api/v1/admin/books/" + book.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Shared book\",\"publicationStatus\":\"DRAFT\"}"))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(delete("/api/v1/admin/books/" + book.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(get("/api/v1/books/" + book.getId()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @Transactional
     void pageContentCannotExceedMysqlTextByteLimit() throws Exception {
         Book book = createBook("Content limit", BookPublicationStatus.DRAFT);
         String adminToken = createAccessToken(true);

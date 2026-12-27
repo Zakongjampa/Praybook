@@ -48,6 +48,7 @@ public class PrayerService {
                 .map(pr -> {
                     pr.setName(dto.getName());
                     pr.setContent(dto.getContent());
+                    pr.setSourceBook(dto.getSourceBook());
                     Prayer updated = repo.save(pr);
                     return PrayerMapper.toDTO(updated);
                 })

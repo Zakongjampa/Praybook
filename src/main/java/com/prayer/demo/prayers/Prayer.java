@@ -29,8 +29,10 @@ public class Prayer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private long number;
     private String name;
-    @Column(columnDefinition = "TEXT")
+    @Column(columnDefinition = "LONGTEXT")
     private String content;
+    @Column(name = "source_book", length = 255)
+    private String sourceBook;
 
     @JsonManagedReference
     @OneToMany(mappedBy = "prayer", cascade = CascadeType.REMOVE, orphanRemoval = true)

@@ -230,18 +230,33 @@ class UserApiSecurityTest extends AbstractIntegrationTest {
         MvcResult createResult = mockMvc.perform(post("/api/v1/prayer")
                         .header("Authorization", "Bearer " + accessToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Admin prayer\",\"content\":\"Prayer text\"}"))
+                        .content("{\"name\":\"Admin prayer\",\"content\":\"Prayer text\","
+                                + "\"sourceBook\":\"Prayer Book\"}"))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sourceBook").value("Prayer Book"))
                 .andReturn();
         long prayerId = objectMapper.readTree(createResult.getResponse().getContentAsString())
                 .get("number").asLong();
 
+        String oversizedName = "a".repeat(256);
+        mockMvc.perform(post("/api/v1/prayer")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + oversizedName + "\",\"content\":\"Prayer text\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/v1/prayer/" + prayerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sourceBook").value("Prayer Book"));
+
         mockMvc.perform(put("/api/v1/prayer/" + prayerId)
                         .header("Authorization", "Bearer " + accessToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Updated prayer\",\"content\":\"Updated text\"}"))
+                        .content("{\"name\":\"Updated prayer\",\"content\":\"Updated text\","
+                                + "\"sourceBook\":\"Updated Prayer Book\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Updated prayer"));
+                .andExpect(jsonPath("$.name").value("Updated prayer"))
+                .andExpect(jsonPath("$.sourceBook").value("Updated Prayer Book"));
 
         mockMvc.perform(delete("/api/v1/prayer/" + prayerId)
                         .header("Authorization", "Bearer " + accessToken))

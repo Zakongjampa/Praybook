@@ -21,7 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController
 @RequestMapping("/api/v1/tsoks")
-@Tag(name = "Tsoks", description = "Create and share ordered prayer collections.")
+@Tag(name = "Tsoks", description = "Create and share ordered prayer or book collections.")
 public class TsokController {
     private final TsokService tsokService;
 
@@ -31,8 +31,10 @@ public class TsokController {
 
     @PostMapping
     @Operation(summary = "Create a Tsok", description =
-            "Input JSON: {\"name\":\"Morning\",\"prayerIds\":[12,4,9]}. Requires login; an account may own at most 3. "
-                    + "Output: 201 with shareUrl, private manageToken, and ordered prayers.")
+            "Input JSON: {\"name\":\"Morning\",\"type\":\"PRAYER\",\"prayerIds\":[12,4,9]} "
+                    + "or {\"name\":\"Books\",\"type\":\"BOOK\",\"bookIds\":[3,1]}. "
+                    + "Omitting type preserves the legacy PRAYER request. Each Tsok has 1-100 unique entries of one type. "
+                    + "Requires login; an account may own at most 3. Output: 201 with shareUrl, private manageToken, type, and ordered entries.")
     @SecurityRequirement(name = "bearerAuth")
     public ResponseEntity<TsokCreatedResponse> create(
             @Valid @RequestBody TsokRequest request,
@@ -44,7 +46,7 @@ public class TsokController {
 
     @GetMapping("/{shareToken}")
     @Operation(summary = "View a shared Tsok", description =
-            "Input: shareToken in the path. No login required. Output: name, shareUrl, and ordered prayers; management token is never returned.")
+            "Input: shareToken in the path. No login required. Output: name, shareUrl, type, and ordered prayers or books; management token is never returned.")
     public TsokResponse getShared(@PathVariable String shareToken) {
         String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
         return tsokService.getShared(shareToken, baseUrl);
@@ -52,8 +54,8 @@ public class TsokController {
 
     @PutMapping("/{shareToken}")
     @Operation(summary = "Update a Tsok", description =
-            "Input: shareToken, X-Tsok-Manage-Token header, and JSON {\"name\":\"Morning\",\"prayerIds\":[12,4]}. "
-                    + "Output: updated Tsok and ordered prayers.")
+            "Input: shareToken, X-Tsok-Manage-Token header, and the same typed JSON as creation. "
+                    + "Output: updated Tsok and ordered prayers or books.")
     public TsokResponse update(
             @PathVariable String shareToken,
             @Parameter(description = "Private management token returned when the Tsok was created.")
@@ -95,7 +97,7 @@ public class TsokController {
     @PutMapping("/{shareToken}/progress")
     @Operation(summary = "Save guest progress", description =
             "Input: shareToken, participant token header, and JSON {\"position\":1}. "
-                    + "Position is the next prayer to read; prayers.length means complete. Output: saved position.")
+                    + "Position is the next entry to read; entry count means complete. Output: saved position.")
     public TsokProgressResponse updateProgress(
             @PathVariable String shareToken,
             @Parameter(description = "Participant token returned by the participants endpoint.")
@@ -106,7 +108,7 @@ public class TsokController {
 
     @PostMapping("/{shareToken}/likes/{prayerId}")
     @Operation(summary = "Like a prayer in a Tsok", description =
-            "Input: shareToken, prayerId, and participant token header; no body. "
+            "Only PRAYER Tsoks support this endpoint. Input: shareToken, prayerId, and participant token header; no body. "
                     + "Output: 201 for a new like, 200 if already liked.")
     public ResponseEntity<Void> likePrayer(
             @PathVariable String shareToken,

@@ -9,5 +9,7 @@ import jakarta.validation.constraints.Size;
 
 public record TsokRequest(
         @NotBlank @Size(max = 100) String name,
-        @NotNull @Size(min = 1, max = 100) List<@NotNull @Positive Long> prayerIds) {
+        TsokType type,
+        @Size(max = 100) List<@NotNull @Positive Long> prayerIds,
+        @Size(max = 100) List<@NotNull @Positive Long> bookIds) {
 }

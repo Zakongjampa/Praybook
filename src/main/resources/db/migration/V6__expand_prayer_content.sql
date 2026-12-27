@@ -1,0 +1,2 @@
+ALTER TABLE prayer
+    MODIFY COLUMN content LONGTEXT;

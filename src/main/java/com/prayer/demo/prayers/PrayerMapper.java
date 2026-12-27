@@ -9,6 +9,7 @@ public class PrayerMapper {
         Prayer prayer = new Prayer();
         prayer.setName(dto.getName());
         prayer.setContent(dto.getContent());
+        prayer.setSourceBook(dto.getSourceBook());
         return prayer;
     }
 
@@ -19,7 +20,8 @@ public class PrayerMapper {
         return new PrayerDTO(
                 prayer.getNumber(),
                 prayer.getName(),
-                prayer.getContent()
+                prayer.getContent(),
+                prayer.getSourceBook()
         );
     }
 }

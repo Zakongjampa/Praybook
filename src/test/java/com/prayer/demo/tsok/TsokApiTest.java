@@ -12,6 +12,9 @@ import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prayer.demo.AbstractIntegrationTest;
+import com.prayer.demo.books.Book;
+import com.prayer.demo.books.BookPublicationStatus;
+import com.prayer.demo.books.BookRepo;
 import com.prayer.demo.prayers.Prayer;
 import com.prayer.demo.prayers.PrayerRepo;
 import com.prayer.demo.user.User;
@@ -34,6 +37,9 @@ class TsokApiTest extends AbstractIntegrationTest {
     private PrayerRepo prayerRepo;
 
     @Autowired
+    private BookRepo bookRepo;
+
+    @Autowired
     private UserRepo userRepo;
 
     @Autowired
@@ -53,6 +59,7 @@ class TsokApiTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestJson("Shared prayer", first.getNumber(), second.getNumber())))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("PRAYER"))
                 .andExpect(jsonPath("$.prayers[0].prayer.name").value(first.getName()))
                 .andExpect(jsonPath("$.prayers[1].prayer.name").value(second.getName()))
                 .andReturn();
@@ -65,6 +72,7 @@ class TsokApiTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.prayers[0].position").value(0))
                 .andExpect(jsonPath("$.prayers[1].position").value(1))
+                .andExpect(jsonPath("$.books").isEmpty())
                 .andExpect(jsonPath("$.manageToken").doesNotExist());
 
         MvcResult participantResult = mockMvc.perform(post("/api/v1/tsoks/" + shareToken + "/participants"))
@@ -159,11 +167,119 @@ class TsokApiTest extends AbstractIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    @Transactional
+    void bookTsokKeepsPublishedBooksInOrderAndTracksGuestProgress() throws Exception {
+        Book first = createBook("first", BookPublicationStatus.PUBLISHED);
+        Book second = createBook("second", BookPublicationStatus.PUBLISHED);
+        String accessToken = createAccessToken();
+
+        MvcResult createResult = mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookRequestJson("Book collection", second.getId(), first.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("BOOK"))
+                .andExpect(jsonPath("$.prayers").isEmpty())
+                .andExpect(jsonPath("$.books[0].position").value(0))
+                .andExpect(jsonPath("$.books[0].book.id").value(second.getId()))
+                .andExpect(jsonPath("$.books[1].book.id").value(first.getId()))
+                .andReturn();
+
+        JsonNode created = objectMapper.readTree(createResult.getResponse().getContentAsString());
+        String shareToken = tokenFromUrl(created.get("shareUrl").asText());
+        String manageToken = created.get("manageToken").asText();
+
+        mockMvc.perform(get("/api/v1/tsoks/" + shareToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("BOOK"))
+                .andExpect(jsonPath("$.books[0].book.title").value(second.getTitle()))
+                .andExpect(jsonPath("$.books[1].position").value(1))
+                .andExpect(jsonPath("$.manageToken").doesNotExist());
+
+        MvcResult participantResult = mockMvc.perform(post("/api/v1/tsoks/" + shareToken + "/participants"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String participantToken = objectMapper.readTree(participantResult.getResponse().getContentAsString())
+                .get("participantToken").asText();
+
+        mockMvc.perform(put("/api/v1/tsoks/" + shareToken + "/progress")
+                        .header("X-Tsok-Participant-Token", participantToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"position\":2}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.position").value(2));
+
+        mockMvc.perform(put("/api/v1/tsoks/" + shareToken + "/progress")
+                        .header("X-Tsok-Participant-Token", participantToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"position\":3}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/tsoks/" + shareToken + "/likes/1")
+                        .header("X-Tsok-Participant-Token", participantToken))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(put("/api/v1/tsoks/" + shareToken)
+                        .header("X-Tsok-Manage-Token", manageToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookRequestJson("Reordered books", first.getId(), second.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.books[0].book.id").value(first.getId()));
+    }
+
+    @Test
+    @Transactional
+    void rejectsMixedDuplicateMissingAndUnpublishedBookEntries() throws Exception {
+        Book published = createBook("published", BookPublicationStatus.PUBLISHED);
+        Book draft = createBook("draft", BookPublicationStatus.DRAFT);
+        Prayer prayer = createPrayer("mixed-test");
+        String accessToken = createAccessToken();
+
+        mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Mixed\",\"type\":\"BOOK\",\"bookIds\":[" + published.getId()
+                                + "],\"prayerIds\":[" + prayer.getNumber() + "]}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookRequestJson("Empty")))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookRequestJson("Duplicate", published.getId(), published.getId())))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookRequestJson("Draft", draft.getId())))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookRequestJson("Unknown", Long.MAX_VALUE)))
+                .andExpect(status().isNotFound());
+    }
+
     private Prayer createPrayer(String label) {
         Prayer prayer = new Prayer();
         prayer.setName(label + "-" + UUID.randomUUID());
         prayer.setContent("Prayer text");
         return prayerRepo.save(prayer);
+    }
+
+    private Book createBook(String label, BookPublicationStatus status) {
+        Book book = new Book();
+        book.setTitle(label + "-" + UUID.randomUUID());
+        book.setPublicationStatus(status);
+        return bookRepo.saveAndFlush(book);
     }
 
     private String createAccessToken() throws Exception {
@@ -189,6 +305,12 @@ class TsokApiTest extends AbstractIntegrationTest {
     private String requestJson(String name, Long... prayerIds) {
         return "{\"name\":\"" + name + "\",\"prayerIds\":["
                 + String.join(",", java.util.Arrays.stream(prayerIds).map(String::valueOf).toList())
+                + "]}";
+    }
+
+    private String bookRequestJson(String name, Long... bookIds) {
+        return "{\"name\":\"" + name + "\",\"type\":\"BOOK\",\"bookIds\":["
+                + String.join(",", java.util.Arrays.stream(bookIds).map(String::valueOf).toList())
                 + "]}";
     }
 

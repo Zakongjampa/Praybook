@@ -231,7 +231,7 @@ For a directly insertable five-page Tibetan sample, run
 against MySQL. It inserts the book as `PUBLISHED` so it appears in the public
 catalog; the original sample text is illustrative, not canonical liturgy.
 
-### Shared Tsok prayer sequences
+### Shared Tsok prayer or book sequences
 
 Creating a Tsok requires signing in, and each account can own at most three.
 Anyone with its share URL can view the prayer sequence without signing in.
@@ -241,20 +241,26 @@ are stored.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/api/v1/tsoks` | Create a Tsok from 1–100 ordered prayer IDs (login required; max 3 per account) |
-| `GET` | `/api/v1/tsoks/{shareToken}` | Read the shared prayers in their saved order |
-| `PUT` | `/api/v1/tsoks/{shareToken}` | Replace the name or ordered prayers; send `X-Tsok-Manage-Token` |
+| `POST` | `/api/v1/tsoks` | Create a Tsok from 1–100 unique, ordered prayer IDs or published book IDs (login required; max 3 per account) |
+| `GET` | `/api/v1/tsoks/{shareToken}` | Read the shared entries in their saved order |
+| `PUT` | `/api/v1/tsoks/{shareToken}` | Replace the name, type, and ordered entries; send `X-Tsok-Manage-Token` |
 | `DELETE` | `/api/v1/tsoks/{shareToken}` | Delete the Tsok; send `X-Tsok-Manage-Token` |
 | `POST` | `/api/v1/tsoks/{shareToken}/participants` | Start an anonymous participant session |
 | `GET` | `/api/v1/tsoks/{shareToken}/progress` | Read progress; send `X-Tsok-Participant-Token` |
-| `PUT` | `/api/v1/tsoks/{shareToken}/progress` | Save a 0-based next-prayer position; `prayers.length` means complete |
-| `POST` | `/api/v1/tsoks/{shareToken}/likes/{prayerId}` | Like a prayer in this Tsok with the participant token |
+| `PUT` | `/api/v1/tsoks/{shareToken}/progress` | Save a 0-based next-entry position; entry count means complete |
+| `POST` | `/api/v1/tsoks/{shareToken}/likes/{prayerId}` | Like a prayer in a PRAYER Tsok with the participant token |
 
 Participant tokens keep progress and likes separate for each guest, without a
 user account. Store the participant token in the browser if progress should
 survive reloads; losing it means that guest's saved position cannot be recovered.
 Tsok likes are anonymous and scoped to that participant/Tsok; they do not count
 toward account-based global prayer popularity.
+
+A Tsok has a `type` of `PRAYER` or `BOOK`, and its entries cannot be mixed.
+Send `prayerIds` for `PRAYER` and `bookIds` for `BOOK`; omitting `type` continues
+to mean `PRAYER` for older clients. Book Tsoks accept only published books.
+Responses include `type`, an ordered `prayers` array for PRAYER Tsoks, and an
+ordered `books` array for BOOK Tsoks. The other array is empty.
 
 Example creation flow (send a bearer access token):
 

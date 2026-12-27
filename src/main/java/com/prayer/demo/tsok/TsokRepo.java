@@ -8,6 +8,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface TsokRepo extends JpaRepository<Tsok, Long> {
     long countByOwnerId(Long ownerId);
 
-    @EntityGraph(attributePaths = {"entries", "entries.prayer"})
+    @EntityGraph(attributePaths = {"entries", "entries.prayer", "entries.book"})
     Optional<Tsok> findByShareTokenHash(String shareTokenHash);
 }

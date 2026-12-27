@@ -6,5 +6,7 @@ public record TsokCreatedResponse(
         String name,
         String shareUrl,
         String manageToken,
-        List<TsokEntryResponse> prayers) {
+        TsokType type,
+        List<TsokEntryResponse> prayers,
+        List<TsokBookEntryResponse> books) {
 }

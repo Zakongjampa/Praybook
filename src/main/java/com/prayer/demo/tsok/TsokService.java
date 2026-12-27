@@ -7,6 +7,10 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import com.prayer.demo.books.Book;
+import com.prayer.demo.books.BookMapper;
+import com.prayer.demo.books.BookPublicationStatus;
+import com.prayer.demo.books.BookRepo;
 import com.prayer.demo.prayers.Prayer;
 import com.prayer.demo.prayers.PrayerDTO;
 import com.prayer.demo.prayers.PrayerMapper;
@@ -27,6 +31,7 @@ public class TsokService {
     private final TsokParticipantRepo participantRepo;
     private final TsokLikeRepo likeRepo;
     private final PrayerRepo prayerRepo;
+    private final BookRepo bookRepo;
     private final TsokTokenService tokenService;
     private final EntityManager entityManager;
     private final UserRepo userRepo;
@@ -36,6 +41,7 @@ public class TsokService {
             TsokParticipantRepo participantRepo,
             TsokLikeRepo likeRepo,
             PrayerRepo prayerRepo,
+            BookRepo bookRepo,
             TsokTokenService tokenService,
             EntityManager entityManager,
             UserRepo userRepo) {
@@ -43,6 +49,7 @@ public class TsokService {
         this.participantRepo = participantRepo;
         this.likeRepo = likeRepo;
         this.prayerRepo = prayerRepo;
+        this.bookRepo = bookRepo;
         this.tokenService = tokenService;
         this.entityManager = entityManager;
         this.userRepo = userRepo;
@@ -57,38 +64,42 @@ public class TsokService {
                     "An account can have at most " + MAX_TSOKS_PER_USER + " Tsoks");
         }
 
-        List<Prayer> prayers = getPrayersInOrder(request.prayerIds());
+        TsokType type = request.type() == null ? TsokType.PRAYER : request.type();
+        List<TsokEntry> entries = createEntries(request, type);
         String shareToken = tokenService.createToken();
         String manageToken = tokenService.createToken();
 
         Tsok tsok = new Tsok();
         tsok.setName(request.name().trim());
+        tsok.setType(type);
         tsok.setShareTokenHash(tokenService.hash(shareToken));
         tsok.setManageTokenHash(tokenService.hash(manageToken));
         tsok.setOwner(owner);
-        tsok.replaceEntries(createEntries(prayers));
+        tsok.replaceEntries(entries);
         Tsok saved = tsokRepo.save(tsok);
 
         return new TsokCreatedResponse(saved.getName(), shareUrl(baseUrl, shareToken),
-                manageToken, entryResponses(saved));
+                manageToken, saved.getType(), prayerEntryResponses(saved), bookEntryResponses(saved));
     }
 
     @Transactional(readOnly = true)
     public TsokResponse getShared(String shareToken, String baseUrl) {
         Tsok tsok = findByShareToken(shareToken);
-        return new TsokResponse(tsok.getName(), shareUrl(baseUrl, shareToken), entryResponses(tsok));
+        return toResponse(tsok, baseUrl, shareToken);
     }
 
     @Transactional
     public TsokResponse update(String shareToken, String manageToken, TsokRequest request, String baseUrl) {
         Tsok tsok = findByShareToken(shareToken);
         verifyManageToken(tsok, manageToken);
-        List<Prayer> prayers = getPrayersInOrder(request.prayerIds());
+        TsokType type = request.type() == null ? TsokType.PRAYER : request.type();
+        List<TsokEntry> entries = createEntries(request, type);
         tsok.setName(request.name().trim());
         tsok.replaceEntries(List.of());
         entityManager.flush();
-        tsok.replaceEntries(createEntries(prayers));
-        return new TsokResponse(tsok.getName(), shareUrl(baseUrl, shareToken), entryResponses(tsok));
+        tsok.setType(type);
+        tsok.replaceEntries(entries);
+        return toResponse(tsok, baseUrl, shareToken);
     }
 
     @Transactional
@@ -132,6 +143,9 @@ public class TsokService {
     @Transactional
     public boolean likePrayer(String shareToken, String participantToken, Long prayerId) {
         TsokParticipant participant = findParticipant(shareToken, participantToken);
+        if (participant.getTsok().getType() != TsokType.PRAYER) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Prayer is not in this Tsok");
+        }
         Prayer prayer = prayerRepo.findById(prayerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prayer not found"));
         boolean included = participant.getTsok().getEntries().stream()
@@ -146,6 +160,21 @@ public class TsokService {
         return true;
     }
 
+    private List<TsokEntry> createEntries(TsokRequest request, TsokType type) {
+        List<Long> ids = type == TsokType.PRAYER ? request.prayerIds() : request.bookIds();
+        List<Long> otherIds = type == TsokType.PRAYER ? request.bookIds() : request.prayerIds();
+        if (ids == null || ids.isEmpty() || ids.size() > 100
+                || (otherIds != null && !otherIds.isEmpty())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "A Tsok must contain 1 to 100 entries of only its selected type");
+        }
+
+        if (type == TsokType.PRAYER) {
+            return createPrayerEntries(getPrayersInOrder(ids));
+        }
+        return createBookEntries(getBooksInOrder(ids));
+    }
+
     private List<Prayer> getPrayersInOrder(List<Long> prayerIds) {
         if (new HashSet<>(prayerIds).size() != prayerIds.size()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Prayer IDs must not be repeated");
@@ -158,7 +187,22 @@ public class TsokService {
         return prayerIds.stream().map(prayersById::get).toList();
     }
 
-    private List<TsokEntry> createEntries(List<Prayer> prayers) {
+    private List<Book> getBooksInOrder(List<Long> bookIds) {
+        if (new HashSet<>(bookIds).size() != bookIds.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Book IDs must not be repeated");
+        }
+        Map<Long, Book> booksById = bookRepo.findAllById(bookIds).stream()
+                .collect(Collectors.toMap(Book::getId, Function.identity()));
+        if (booksById.size() != bookIds.size()
+                || booksById.values().stream().anyMatch(
+                        book -> book.getPublicationStatus() != BookPublicationStatus.PUBLISHED)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "One or more published books were not found");
+        }
+        return bookIds.stream().map(booksById::get).toList();
+    }
+
+    private List<TsokEntry> createPrayerEntries(List<Prayer> prayers) {
         List<TsokEntry> entries = new ArrayList<>(prayers.size());
         for (int position = 0; position < prayers.size(); position++) {
             entries.add(new TsokEntry(prayers.get(position), position));
@@ -166,9 +210,40 @@ public class TsokService {
         return entries;
     }
 
-    private List<TsokEntryResponse> entryResponses(Tsok tsok) {
+    private List<TsokEntry> createBookEntries(List<Book> books) {
+        List<TsokEntry> entries = new ArrayList<>(books.size());
+        for (int position = 0; position < books.size(); position++) {
+            entries.add(new TsokEntry(books.get(position), position));
+        }
+        return entries;
+    }
+
+    private TsokResponse toResponse(Tsok tsok, String baseUrl, String shareToken) {
+        return new TsokResponse(tsok.getName(), shareUrl(baseUrl, shareToken),
+                tsok.getType(), prayerEntryResponses(tsok), bookEntryResponses(tsok));
+    }
+
+    private List<TsokEntryResponse> prayerEntryResponses(Tsok tsok) {
+        if (tsok.getType() != TsokType.PRAYER) {
+            return List.of();
+        }
         return tsok.getEntries().stream()
                 .map(entry -> new TsokEntryResponse(entry.getPosition(), toDto(entry.getPrayer())))
+                .toList();
+    }
+
+    private List<TsokBookEntryResponse> bookEntryResponses(Tsok tsok) {
+        if (tsok.getType() != TsokType.BOOK) {
+            return List.of();
+        }
+        return tsok.getEntries().stream()
+                .map(entry -> {
+                    Book book = entry.getBook();
+                    if (book.getPublicationStatus() != BookPublicationStatus.PUBLISHED) {
+                        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found");
+                    }
+                    return new TsokBookEntryResponse(entry.getPosition(), BookMapper.toDTO(book));
+                })
                 .toList();
     }
 

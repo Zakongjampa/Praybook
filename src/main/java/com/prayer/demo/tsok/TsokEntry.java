@@ -1,6 +1,7 @@
 package com.prayer.demo.tsok;
 
 import com.prayer.demo.prayers.Prayer;
+import com.prayer.demo.books.Book;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -31,14 +32,23 @@ public class TsokEntry {
     @JoinColumn(name = "tsok_id", nullable = false)
     private Tsok tsok;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "prayer_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "prayer_id")
     private Prayer prayer;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "book_id")
+    private Book book;
 
     private int position;
 
     public TsokEntry(Prayer prayer, int position) {
         this.prayer = prayer;
+        this.position = position;
+    }
+
+    public TsokEntry(Book book, int position) {
+        this.book = book;
         this.position = position;
     }
 }
