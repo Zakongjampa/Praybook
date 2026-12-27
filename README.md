@@ -1,9 +1,9 @@
 # Prayer Book API
 
 Java Spring Boot REST API for a prayer book application. The API manages users,
-prayers and likes, books and bookmarks, and shared Tsok prayer sequences. It can
-be deployed to Railway or another platform that provides a Java runtime and a
-MySQL database.
+prayers and likes, books and bookmarks, and shared Tsok prayer or book sequences.
+It can be deployed to Railway or another platform that provides a Java runtime
+and a MySQL database.
 
 ## Technology Stack
 
@@ -43,7 +43,7 @@ flowchart LR
 | `books` | Book catalog, pages, bookmarks, favorites, DTOs, repositories, services, and controllers |
 | `config` | Spring Security, OpenAPI, and API error responses |
 | `prayers` | Prayer catalog, account likes, and popularity endpoints |
-| `tsok` | Shared prayer sequences, guest progress, and guest likes |
+| `tsok` | Shared prayer or book sequences, guest progress, and guest likes |
 | `user` | User accounts, profile management, and admin bootstrap |
 | `aop` | Logging around service-layer calls |
 
@@ -61,6 +61,7 @@ erDiagram
 	USER o|--o{ TSOK : owns
 	TSOK ||--o{ TSOK_ENTRY : contains
 	PRAYER ||--o{ TSOK_ENTRY : includes
+	BOOK ||--o{ TSOK_ENTRY : includes
 	TSOK ||--o{ TSOK_PARTICIPANT : has
 	TSOK_PARTICIPANT ||--o{ TSOK_LIKE : creates
 	PRAYER ||--o{ TSOK_LIKE : receives
@@ -113,7 +114,8 @@ erDiagram
 	TSOK_ENTRY {
 		long id PK
 		long tsok_id FK
-		long prayer_id FK
+		long prayer_id FK "nullable"
+		long book_id FK "nullable"
 		int position
 	}
 	TSOK_PARTICIPANT {
@@ -128,6 +130,9 @@ erDiagram
 		long prayer_id FK
 	}
 ```
+
+Each Tsok contains ordered entries of one type: either prayers or published
+books. Each entry references exactly one prayer or book.
 
 ## API Reference
 
