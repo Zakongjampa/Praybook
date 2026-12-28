@@ -54,6 +54,15 @@ public class TsokController {
         return tsokService.listMine(principal.getName());
     }
 
+    @DeleteMapping("/mine/{id}")
+    @Operation(summary = "Delete my Tsok", description =
+            "Requires login and ownership. Permanently removes the Tsok and invalidates its shared links.")
+    @SecurityRequirement(name = "bearerAuth")
+    public ResponseEntity<Void> deleteMine(@PathVariable Long id, Principal principal) {
+        tsokService.deleteMine(id, principal.getName());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{shareToken}")
     @Operation(summary = "View a shared Tsok", description =
             "Input: shareToken in the path. No login required. Output: name, shareUrl, type, and ordered prayers or books; management token is never returned.")

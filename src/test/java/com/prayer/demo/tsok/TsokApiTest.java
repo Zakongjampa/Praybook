@@ -174,6 +174,53 @@ class TsokApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void onlyOwnerCanDeleteTsokFromTheirList() throws Exception {
+        Prayer prayer = createPrayer("owner-delete");
+        String ownerToken = createAccessToken();
+        String otherToken = createAccessToken();
+        MvcResult createdResult = mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson("Delete my Tsok", prayer.getNumber())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String shareToken = tokenFromUrl(objectMapper.readTree(
+                createdResult.getResponse().getContentAsString()).get("shareUrl").asText());
+        MvcResult participantResult = mockMvc.perform(post("/api/v1/tsoks/" + shareToken + "/participants"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String participantToken = objectMapper.readTree(participantResult.getResponse().getContentAsString())
+                .get("participantToken").asText();
+        mockMvc.perform(post("/api/v1/tsoks/" + shareToken + "/likes/" + prayer.getNumber())
+                        .header("X-Tsok-Participant-Token", participantToken))
+                .andExpect(status().isCreated());
+        MvcResult listResult = mockMvc.perform(get("/api/v1/tsoks/mine")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        long id = objectMapper.readTree(listResult.getResponse().getContentAsString())
+                .get(0).get("id").asLong();
+
+        mockMvc.perform(delete("/api/v1/tsoks/mine/" + id))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/tsoks/mine/" + id)
+                        .header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/tsoks/" + shareToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/v1/tsoks/mine/" + id)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/tsoks/" + shareToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/tsoks/mine")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
     @Transactional
     void guestCannotCreateTsokAndAccountCannotCreateMoreThanThree() throws Exception {
         Prayer prayer = createPrayer("limit-test");

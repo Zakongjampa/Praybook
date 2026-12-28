@@ -100,6 +100,17 @@ public class TsokService {
                 .toList();
     }
 
+    @Transactional
+    public void deleteMine(Long id, String username) {
+        User owner = userRepo.findByUsernameIgnoreCase(username)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        Tsok tsok = tsokRepo.findById(id)
+                .filter(item -> item.getOwner() != null
+                        && owner.getId().equals(item.getOwner().getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tsok not found"));
+        tsokRepo.delete(tsok);
+    }
+
     @Transactional(readOnly = true)
     public TsokResponse getShared(String shareToken, String baseUrl) {
         Tsok tsok = findByShareToken(shareToken);
