@@ -5,5 +5,5 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface TsokParticipantRepo extends JpaRepository<TsokParticipant, Long> {
-    Optional<TsokParticipant> findByTokenHashAndTsokShareTokenHash(String tokenHash, String shareTokenHash);
+    Optional<TsokParticipant> findByTokenHashAndTsokId(String tokenHash, Long tsokId);
 }

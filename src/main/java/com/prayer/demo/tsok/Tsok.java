@@ -44,6 +44,9 @@ public class Tsok {
 
     private String shareTokenHash;
 
+    @Column(name = "owner_share_token", length = 64, unique = true)
+    private String ownerShareToken;
+
     private String manageTokenHash;
 
     @ManyToOne(fetch = FetchType.LAZY)

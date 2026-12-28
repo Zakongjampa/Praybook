@@ -37,6 +37,9 @@ class TsokApiTest extends AbstractIntegrationTest {
     private PrayerRepo prayerRepo;
 
     @Autowired
+    private TsokRepo tsokRepo;
+
+    @Autowired
     private BookRepo bookRepo;
 
     @Autowired
@@ -114,6 +117,60 @@ class TsokApiTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Changed"))
                 .andExpect(jsonPath("$.prayers[0].prayer.name").value(second.getName()));
+    }
+
+    @Test
+    @Transactional
+    void ownerCanListExistingTsoksWithoutBreakingOriginalLinks() throws Exception {
+        Prayer prayer = createPrayer("owner-list");
+        String accessToken = createAccessToken();
+        MvcResult createdResult = mockMvc.perform(post("/api/v1/tsoks")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson("My Tsok", prayer.getNumber())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String originalToken = tokenFromUrl(objectMapper.readTree(
+                createdResult.getResponse().getContentAsString()).get("shareUrl").asText());
+
+        mockMvc.perform(get("/api/v1/tsoks/mine"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/tsoks/mine")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("My Tsok"))
+                .andExpect(jsonPath("$[0].type").value("PRAYER"))
+                .andExpect(jsonPath("$[0].entryCount").value(1))
+                .andExpect(jsonPath("$[0].shareToken").value(originalToken));
+
+        Tsok legacyTsok = tsokRepo.findByOwnerShareToken(originalToken).orElseThrow();
+        legacyTsok.setOwnerShareToken(null);
+        tsokRepo.saveAndFlush(legacyTsok);
+        MvcResult listResult = mockMvc.perform(get("/api/v1/tsoks/mine")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String restoredToken = objectMapper.readTree(listResult.getResponse().getContentAsString())
+                .get(0).get("shareToken").asText();
+        org.junit.jupiter.api.Assertions.assertNotEquals(originalToken, restoredToken);
+
+        mockMvc.perform(get("/api/v1/tsoks/" + originalToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/tsoks/" + restoredToken))
+                .andExpect(status().isOk());
+        MvcResult participantResult = mockMvc.perform(post("/api/v1/tsoks/" + restoredToken + "/participants"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String participantToken = objectMapper.readTree(participantResult.getResponse().getContentAsString())
+                .get("participantToken").asText();
+        mockMvc.perform(get("/api/v1/tsoks/" + restoredToken + "/progress")
+                        .header("X-Tsok-Participant-Token", participantToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/tsoks/mine")
+                        .header("Authorization", "Bearer " + createAccessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     @Test

@@ -51,6 +51,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/admin/books/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/books", "/api/v1/books/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/tsoks").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tsoks/mine").authenticated()
                         .requestMatchers("/api/v1/tsoks/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/prayer").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/prayer/**").hasRole("ADMIN")

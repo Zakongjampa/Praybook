@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import java.security.Principal;
+import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,6 +43,15 @@ public class TsokController {
         String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
         TsokCreatedResponse created = tsokService.create(request, baseUrl, principal.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @GetMapping("/mine")
+    @Operation(summary = "List my Tsoks", description =
+            "Requires login. Returns the current user's Tsoks with reusable share tokens. "
+                    + "Older Tsoks receive a new link; their original links continue to work.")
+    @SecurityRequirement(name = "bearerAuth")
+    public List<TsokSummaryResponse> listMine(Principal principal) {
+        return tsokService.listMine(principal.getName());
     }
 
     @GetMapping("/{shareToken}")

@@ -73,6 +73,7 @@ public class TsokService {
         tsok.setName(request.name().trim());
         tsok.setType(type);
         tsok.setShareTokenHash(tokenService.hash(shareToken));
+        tsok.setOwnerShareToken(shareToken);
         tsok.setManageTokenHash(tokenService.hash(manageToken));
         tsok.setOwner(owner);
         tsok.replaceEntries(entries);
@@ -80,6 +81,23 @@ public class TsokService {
 
         return new TsokCreatedResponse(saved.getName(), shareUrl(baseUrl, shareToken),
                 manageToken, saved.getType(), prayerEntryResponses(saved), bookEntryResponses(saved));
+    }
+
+    @Transactional
+    public List<TsokSummaryResponse> listMine(String username) {
+        User owner = userRepo.findByUsernameIgnoreCase(username)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        return tsokRepo.findByOwnerIdOrderByIdDesc(owner.getId()).stream()
+                .map(tsok -> {
+                    String token = tsok.getOwnerShareToken();
+                    if (token == null) {
+                        token = tokenService.createToken();
+                        tsok.setOwnerShareToken(token);
+                    }
+                    return new TsokSummaryResponse(tsok.getId(), tsok.getName(), tsok.getType(),
+                            token, tsok.getEntries().size());
+                })
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -256,6 +274,7 @@ public class TsokService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tsok not found");
         }
         return tsokRepo.findByShareTokenHash(tokenService.hash(shareToken))
+                .or(() -> tsokRepo.findByOwnerShareToken(shareToken))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tsok not found"));
     }
 
@@ -263,8 +282,9 @@ public class TsokService {
         if (participantToken == null || participantToken.isBlank()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found");
         }
-        return participantRepo.findByTokenHashAndTsokShareTokenHash(
-                        tokenService.hash(participantToken), tokenService.hash(shareToken))
+        Tsok tsok = findByShareToken(shareToken);
+        return participantRepo.findByTokenHashAndTsokId(
+                        tokenService.hash(participantToken), tsok.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found"));
     }
 
