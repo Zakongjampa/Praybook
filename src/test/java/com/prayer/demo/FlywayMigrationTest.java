@@ -59,7 +59,7 @@ class FlywayMigrationTest extends AbstractIntegrationTest {
 
     @Test
     void appliesBaselineMigrationAndCreatesSchemaMatchingEntities() {
-        assertEquals(8, flyway.info().applied().length);
+        assertEquals(9, flyway.info().applied().length);
     }
 
     @Test
